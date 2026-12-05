@@ -1,0 +1,7 @@
+---
+# Traefik lit sa configuration statique au démarrage seulement.
+- name: Restart DeployOps Traefik
+  ansible.builtin.command:
+    argv: [docker, compose, --project-directory, "{{ deployops_install_dir }}", restart, traefik]
+  changed_when: true
+  when: not ansible_check_mode

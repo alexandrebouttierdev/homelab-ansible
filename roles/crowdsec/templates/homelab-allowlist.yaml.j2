@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Remplace la liste blanche par défaut du hub (tous les réseaux privés), qui
+# masquerait les attaques venues du LAN. Appliquée après détection (alertes),
+# donc après le remplacement de l'adresse des requêtes du tunnel.
+name: homelab/allowlist
+description: "Boucle locale, réseaux Docker et adresses d'administration"
+whitelist:
+  reason: "homelab : adresse de confiance"
+  ip:
+    - "::1"
+  cidr:
+    - "127.0.0.0/8"
+    - "{{ crowdsec_docker_cidr }}"
+{% for cidr in crowdsec_allowlist_cidrs %}
+    - "{{ cidr }}"
+{% endfor %}

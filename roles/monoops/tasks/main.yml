@@ -2,7 +2,7 @@
 # MonoOps : supervision et administration de l'hôte (binaire Go natif,
 # SQLite, interface web). Installé depuis une release GitHub vérifiée par
 # SHA-256. Les sauvegardes restic qu'il pilote sont configurées dans son
-# interface ; elles ne remplacent pas les sauvegardes PostgreSQL de Coolify.
+# interface ; elles complètent la sauvegarde propre à DeployOps (backup.sh).
 - name: Installer MonoOps
   ansible.builtin.import_tasks: install.yml
   when: monoops_enabled | bool

@@ -1,0 +1,16 @@
+---
+# Chemins internes du rôle, repris de la documentation de DeployOps
+# (docs/installation/docker-compose.md) : à ne pas surcharger.
+deployops_install_dir: /opt/deployops
+deployops_source_dir: /usr/local/src/deployops
+deployops_data_dir: /var/lib/deployops
+deployops_image: "deployops:{{ deployops_version[:12] }}"
+# Sous-réseau edge et plage des adresses dynamiques (valeurs de DeployOps).
+deployops_edge_subnet: 172.31.250.0/24
+deployops_edge_ip_range: 172.31.250.128/25
+# Fichiers de deploy/ copiés tels quels dans le répertoire d'installation.
+deployops_files:
+  - {src: deploy/compose/compose.yaml, dest: compose.yaml, mode: "0644"}
+  - {src: deploy/compose/env.example, dest: env.example, mode: "0644"}
+  - {src: deploy/compose/setup.sh, dest: setup.sh, mode: "0755"}
+  - {src: deploy/backup.sh, dest: backup.sh, mode: "0755"}

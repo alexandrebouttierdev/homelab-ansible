@@ -1,0 +1,7 @@
+---
+# CrowdSec : analyse des journaux de l'hôte (SSH, pare-feu) et de Traefik.
+# Détection seule par défaut (simulation globale, aucun bouncer).
+# Voir docs/crowdsec.md.
+- name: Installer et configurer CrowdSec
+  ansible.builtin.import_tasks: install.yml
+  when: crowdsec_enabled | bool

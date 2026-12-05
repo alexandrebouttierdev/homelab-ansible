@@ -23,7 +23,9 @@ sudo ss -ltnp | grep ':22 '
 
 ```bash
 sudo ufw status verbose
-sudo iptables -S DOCKER-USER
+sudo iptables -S DOCKER-USER          # saut vers HOMELAB-DOCKER-USER
+sudo iptables -S HOMELAB-DOCKER-USER
+sudo fail2ban-client status sshd
 sudo ss -ltnp
 ```
 
@@ -39,8 +41,30 @@ sudo docker network ls
 sudo docker stats --no-stream
 ```
 
-Le rôle Ansible gère uniquement l'installation initiale de Coolify. Ne pas
-modifier ses services ou conteneurs applicatifs depuis ce dépôt.
+Les applications sont gérées par DeployOps. Ne pas modifier leurs
+conteneurs depuis ce dépôt.
+
+## DeployOps
+
+```bash
+sudo docker compose --project-directory /opt/deployops ps
+curl -fsS http://127.0.0.1:8080/ready
+systemctl list-timers deployops-backup.timer
+ls -l /var/backups/deployops
+```
+
+Voir [`deployops.md`](deployops.md).
+
+## CrowdSec (détection)
+
+```bash
+sudo cscli lapi status
+sudo cscli metrics show acquisition
+sudo cscli alerts list
+sudo cscli decisions list      # vide tant que le blocage n'est pas activé
+```
+
+Voir [`crowdsec.md`](crowdsec.md).
 
 ## Stockage
 

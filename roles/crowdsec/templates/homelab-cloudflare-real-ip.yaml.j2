@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Derrière Cloudflare Tunnel, ClientHost (journal Traefik) est l'adresse de
+# cloudflared sur le réseau edge de DeployOps. Pour ces seules requêtes,
+# l'adresse du visiteur est reprise de l'en-tête Cf-Connecting-Ip, posé par
+# Cloudflare et conservé dans le journal (traefik.yaml géré par le rôle
+# deployops). Un en-tête envoyé par un autre client est ignoré.
+name: homelab/traefik-cloudflare-real-ip
+description: "Adresse du visiteur derrière Cloudflare Tunnel (Cf-Connecting-Ip)"
+filter: >-
+  evt.Meta.log_type == 'http_access-log' &&
+  evt.Meta.source_ip == '{{ deployops_edge_cloudflared_ip }}' &&
+  evt.Unmarshaled.traefik != nil &&
+  evt.Unmarshaled.traefik['request_Cf-Connecting-Ip'] != nil &&
+  IsIP(evt.Unmarshaled.traefik['request_Cf-Connecting-Ip'])
+statics:
+  - meta: source_ip
+    expression: evt.Unmarshaled.traefik['request_Cf-Connecting-Ip']
+  - meta: forwarded_by
+    value: cloudflare-tunnel

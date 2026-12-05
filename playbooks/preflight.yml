@@ -42,6 +42,18 @@
           - hostvars[inventory_hostname].ansible_host != 'CHANGE_ME'
         fail_msg: "Renseigner l'adresse IP du serveur dans inventory/hosts.yml."
 
+    # Les trois services écoutent sur 127.0.0.1 : un même port les empêcherait
+    # de démarrer (l'API locale de CrowdSec prend 8080 par défaut).
+    - name: Vérifier que les ports locaux ne se chevauchent pas
+      ansible.builtin.assert:
+        that:
+          - >-
+            [deployops_api_port | int, monoops_port | int, crowdsec_lapi_port | int]
+            | unique | length == 3
+        fail_msg: >-
+          deployops_api_port, monoops_port et crowdsec_lapi_port doivent être
+          distincts (inventory/group_vars/all/main.yml).
+
     - name: Vérifier la présence de Python 3
       ansible.builtin.command:
         cmd: python3 --version
@@ -70,3 +82,4 @@
           - "CPU : {{ ansible_processor_nproc | default(ansible_processor_vcpus | default('inconnu')) }} vCPU | RAM : {{ ansible_memtotal_mb }} Mio"
           - "ssh_hardening_enabled={{ ssh_hardening_enabled }} | docker={{ docker_install }}"
           - "monoops={{ monoops_enabled }} | cloudflared={{ cloudflared_enabled }}"
+          - "deployops={{ deployops_enabled }} | crowdsec={{ crowdsec_enabled }} (bouncer={{ crowdsec_firewall_bouncer_enabled }})"

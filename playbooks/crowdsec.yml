@@ -1,0 +1,7 @@
+---
+- name: Installation de CrowdSec (détection seule par défaut)
+  hosts: homelab
+  become: true
+  roles:
+    - role: crowdsec
+      tags: [security, crowdsec]

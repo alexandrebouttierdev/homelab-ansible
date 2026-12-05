@@ -1,5 +1,10 @@
 # Audit complet Ansible --- Homelab
 
+> **Document historique.** Ce cahier des charges date de l’architecture
+> Coolify. Coolify a été remplacé par DeployOps et CrowdSec a été ajouté sur
+> le serveur : voir [`docs/audit-migration-debian13.md`](docs/audit-migration-debian13.md)
+> et [`docs/architecture.md`](docs/architecture.md) pour l’état actuel.
+
 ## Mission
 
 Tu es un ingénieur DevOps / administrateur systèmes Linux senior,

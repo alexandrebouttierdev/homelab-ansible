@@ -24,10 +24,12 @@
       tags: [system, swap]
     - role: docker
       tags: [docker]
-    - role: coolify
-      tags: [coolify]
+    - role: deployops
+      tags: [deployops]
     - role: monoops
       tags: [monitoring, monoops]
+    - role: crowdsec
+      tags: [security, crowdsec]
     - role: cloudflared
       tags: [network, cloudflared]
     - role: verify

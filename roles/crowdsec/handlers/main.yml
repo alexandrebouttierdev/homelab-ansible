@@ -1,0 +1,12 @@
+---
+- name: Restart crowdsec
+  ansible.builtin.systemd_service:
+    name: crowdsec.service
+    state: restarted
+  when: not ansible_check_mode or crowdsec_package_present
+
+- name: Restart crowdsec firewall bouncer
+  ansible.builtin.systemd_service:
+    name: crowdsec-firewall-bouncer.service
+    state: restarted
+  when: not ansible_check_mode

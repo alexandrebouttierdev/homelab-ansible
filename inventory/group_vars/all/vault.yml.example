@@ -4,7 +4,22 @@
 # Copier puis chiffrer :
 #   cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
 #   ansible-vault encrypt inventory/group_vars/all/vault.yml
+# Garder une copie du Vault et de son mot de passe hors du serveur.
 # ==============================================================================
 
-# Token du tunnel Cloudflare (Zero Trust -> Networks -> Tunnels)
+# Token du tunnel Cloudflare natif (Zero Trust -> Networks -> Tunnels),
+# seulement si cloudflared_enabled: true. Jamais le même que celui de DeployOps.
 cloudflared_tunnel_token: "REMPLACER_PAR_LE_TOKEN_DU_TUNNEL"
+
+# --- DeployOps (docs/deployops.md)
+# Jeton du tunnel Cloudflare publiant la console et les applications.
+deployops_cloudflare_tunnel_token: "REMPLACER_PAR_LE_TOKEN_DU_TUNNEL_DEPLOYOPS"
+# Mots de passe internes : openssl rand -hex 24
+deployops_postgres_password: "REMPLACER"
+deployops_redis_password: "REMPLACER"
+# Clé de chiffrement des secrets (32 octets en base64) : openssl rand -base64 32
+# IRREMPLAÇABLE : sans elle, les secrets d'une sauvegarde sont perdus.
+# Pour une restauration, reprendre la clé d'origine.
+deployops_encryption_key: "REMPLACER"
+# Anciennes clés après une rotation (séparées par des virgules), sinon vide.
+deployops_encryption_previous_keys: ""

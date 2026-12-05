@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Messages du noyau : paquets bloqués et journalisés par UFW (« [UFW BLOCK] »),
+# analysés par la collection crowdsecurity/iptables (scans de ports).
+source: journalctl
+journalctl_filter:
+  - "_TRANSPORT=kernel"
+labels:
+  type: syslog

@@ -44,8 +44,31 @@ sudo journalctl -u <service> --since "1 hour ago"
 sudo systemctl restart <service>
 ```
 
-Le rôle Ansible gère uniquement l'installation initiale de Coolify ; ne pas
-modifier les services Coolify ni PostgreSQL avec ce dépôt.
+Ne pas modifier les applications ni leurs bases PostgreSQL avec ce dépôt :
+elles sont gérées par DeployOps.
+
+## DeployOps indisponible
+
+```bash
+cd /opt/deployops
+sudo docker compose ps
+sudo docker compose logs --tail 100 api worker traefik cloudflared migrate
+sudo docker compose up -d --wait
+```
+
+Restauration : [`backup-restore.md`](backup-restore.md#31-deployops-automatisé).
+
+## Accès bloqué par Fail2ban ou CrowdSec
+
+Depuis une autre adresse ou la console :
+
+```bash
+sudo fail2ban-client set sshd unbanip <IP>
+sudo cscli decisions delete --ip <IP>              # si le bouncer est actif
+sudo systemctl stop crowdsec-firewall-bouncer      # retire ses règles nftables
+```
+
+Voir [`crowdsec.md`](crowdsec.md#7-retour-arrière-et-déblocage).
 
 ## Problème Docker
 
@@ -56,7 +79,12 @@ sudo docker info
 ```
 
 Restaurer `/etc/docker/daemon.json` depuis une sauvegarde, puis redémarrer
-Docker. Vérifier séparément les conteneurs Coolify après le retour.
+Docker. Vérifier ensuite `sudo iptables -S DOCKER-USER` et les conteneurs
+DeployOps (`docker compose ps` dans `/opt/deployops`).
+
+Si le filtre `DOCKER-USER` bloque un accès légitime :
+`sudo /usr/local/sbin/docker-user-filter remove` (retour arrière immédiat),
+puis corriger `admin_cidr` et relancer `playbooks/docker.yml`.
 
 ## Problème de stockage
 
@@ -65,4 +93,4 @@ Docker. Vérifier séparément les conteneurs Coolify après le retour.
 3. ne pas supprimer les données applicatives ;
 4. restaurer les journaux ou déplacer les données uniquement après
    vérification des chemins réels ;
-5. tester Coolify avant et après tout déplacement.
+5. tester DeployOps et MonoOps avant et après tout déplacement.

@@ -1,0 +1,119 @@
+---
+# Relevé en LECTURE SEULE avant la réinstallation de Debian 13
+# (docs/backup-restore.md). Rien n'est modifié, arrêté ni copié sur le
+# serveur : le playbook liste ce qu'il faut sauvegarder et écrit le rapport
+# sur le poste de contrôle, dans reports/ (ignoré par Git). Aucun contenu de
+# fichier ni variable d'environnement de conteneur n'est lu.
+#
+#   ansible-playbook playbooks/pre-reinstall-inventory.yml --ask-become-pass
+- name: Relevé des données à sauvegarder avant réinstallation
+  hosts: homelab
+  become: true
+  gather_facts: true
+  vars:
+    pre_reinstall_paths:
+      - /data/coolify
+      - /var/lib/monoops
+      - /etc/monoops
+      - /etc/credstore.encrypted
+      - /var/lib/systemd/credential.secret
+      - /var/backups
+      - /opt/deployops
+      - /var/lib/deployops
+      - /etc/cloudflared
+      - /etc/crowdsec
+      - /var/lib/docker/volumes
+    pre_reinstall_report_dir: "{{ playbook_dir }}/../reports"
+  tasks:
+    - name: Mesurer les emplacements de données connus
+      ansible.builtin.command:
+        argv: [du, -sxh, "{{ item }}"]
+      loop: "{{ pre_reinstall_paths }}"
+      register: pre_reinstall_du
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Lire l'état de Docker
+      ansible.builtin.command:
+        argv: "{{ item.argv }}"
+      loop:
+        - {name: conteneurs, argv: [docker, ps, --all, --format, "{{ '{{.Names}}\t{{.Image}}\t{{.Status}}' }}"]}
+        - {name: volumes, argv: [docker, volume, ls, --format, "{{ '{{.Name}}\t{{.Driver}}' }}"]}
+        - {name: projets_compose, argv: [docker, compose, ls, --all]}
+        - {name: espace, argv: [docker, system, df]}
+        - {name: pilote_journaux, argv: [docker, info, --format, "{{ '{{.LoggingDriver}}' }}"]}
+      loop_control:
+        label: "{{ item.name }}"
+      register: pre_reinstall_docker
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Lire l'état du système
+      ansible.builtin.command:
+        argv: "{{ item.argv }}"
+      loop:
+        - {name: disques, argv: [lsblk, -o, "NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS"]}
+        - {name: adresses, argv: [ip, -brief, address]}
+        - {name: routes, argv: [ip, route]}
+        - {name: unites_actives, argv: [systemctl, list-unit-files, --state=enabled, --no-legend, --no-pager]}
+        - {name: minuteurs, argv: [systemctl, list-timers, --all, --no-legend, --no-pager]}
+        - {name: cron, argv: [ls, -la, /etc/cron.d, /var/spool/cron/crontabs]}
+      loop_control:
+        label: "{{ item.name }}"
+      register: pre_reinstall_system
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Repérer les conteneurs PostgreSQL à exporter (pg_dump)
+      ansible.builtin.set_fact:
+        pre_reinstall_postgres: >-
+          {{ (pre_reinstall_docker.results[0].stdout_lines | default([]))
+             | select('search', 'postgres|postgis|timescale', ignorecase=true) | list }}
+
+    - name: Créer le répertoire du rapport sur le poste de contrôle
+      ansible.builtin.file:
+        path: "{{ pre_reinstall_report_dir }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    - name: Écrire le rapport sur le poste de contrôle
+      ansible.builtin.copy:
+        dest: "{{ pre_reinstall_report_dir }}/pre-reinstall-{{ inventory_hostname }}.txt"
+        mode: "0600"
+        content: |
+          Relevé avant réinstallation : {{ inventory_hostname }} ({{ ansible_hostname }})
+          Date : {{ ansible_date_time.iso8601 }}
+          OS : {{ ansible_distribution }} {{ ansible_distribution_version }}, noyau {{ ansible_kernel }}
+          CPU : {{ ansible_processor_nproc | default('?') }} | RAM : {{ ansible_memtotal_mb }} Mio
+          Produit : {{ ansible_system_vendor | default('?') }} {{ ansible_product_name | default('?') }}
+
+          == Emplacements de données (du -sxh ; absent = rien à sauvegarder)
+          {% for r in pre_reinstall_du.results %}
+          {{ r.stdout if r.rc == 0 else 'absent  ' ~ r.item }}
+          {% endfor %}
+
+          == Conteneurs PostgreSQL à exporter avec pg_dump AVANT réinstallation
+          {{ pre_reinstall_postgres | join('\n') if pre_reinstall_postgres else 'aucun' }}
+
+          {% for r in pre_reinstall_docker.results + pre_reinstall_system.results %}
+          == {{ r.item.name }}
+          {{ r.stdout if r.rc == 0 else 'indisponible : ' ~ (r.stderr | default(r.msg | default(''))) }}
+
+          {% endfor %}
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    - name: Afficher le résumé
+      ansible.builtin.debug:
+        msg:
+          - "Rapport : reports/pre-reinstall-{{ inventory_hostname }}.txt"
+          - "Données présentes : {{ pre_reinstall_du.results | selectattr('rc', 'equalto', 0) | map(attribute='stdout') | list }}"
+          - "PostgreSQL à exporter : {{ pre_reinstall_postgres | length }}"
+          - "Suite : docs/backup-restore.md, section « Avant la réinstallation »."

@@ -21,9 +21,26 @@ sudo needrestart
 
 Redémarrer uniquement après confirmation de l’interruption possible.
 
+Les dépôts tiers sont mis à jour par APT comme Debian : Docker
+(`download.docker.com`) et CrowdSec (`packagecloud.io`). Après une mise à jour
+de Docker, vérifier `sudo iptables -S DOCKER-USER` (filtre rejoué par
+`docker-user-filter.service`). Après une mise à jour de CrowdSec :
+`sudo cscli lapi status` (port `8095`) et
+`ls /etc/crowdsec/acquis.d/` (aucun `setup.*.yaml`).
+
+## Mise à jour de DeployOps et de MonoOps
+
+Versions épinglées dans `inventory/group_vars/all/main.yml` :
+
+- DeployOps : `deployops_version` (commit), procédure et retour arrière dans
+  [`deployops.md`](deployops.md#6-mise-à-jour) ; le rôle sauvegarde avant de
+  changer de version.
+- MonoOps : `monoops_version` et `monoops_sha256`, voir
+  [`monoops.md`](monoops.md#4-mise-à-jour-de-version).
+
 ## Mise à jour Ansible
 
-- mettre à jour Ansible Core dans le venv du Mac Studio ;
+- mettre à jour Ansible Core dans le venv du poste d’administration ;
 - réinstaller les collections avec `ansible-galaxy collection install -r requirements.yml`;
 - exécuter `ansible-lint` et le script de contrôles statiques ;
 - tester avec `--check --diff`.
@@ -52,4 +69,5 @@ ansible-playbook playbooks/site.yml --ask-become-pass
 ## Retour arrière
 
 Sauvegarder les fichiers `/etc/ssh`, `/etc/ufw`, `/etc/docker`,
-`/etc/cloudflared` et les unités systemd avant une modification sensible.
+`/etc/crowdsec`, `/etc/cloudflared`, `/opt/deployops/.env` et les unités
+systemd avant une modification sensible.

@@ -1,0 +1,249 @@
+---
+- name: Vérifier les paramètres de CrowdSec
+  ansible.builtin.assert:
+    that:
+      - crowdsec_lapi_port | int not in [80, 443, deployops_api_port | int, monoops_port | int]
+      - >-
+        not (crowdsec_firewall_bouncer_enabled | bool) or
+        crowdsec_allowlist_cidrs | length > 0
+    fail_msg: >-
+      crowdsec_lapi_port ne doit pas reprendre un port de DeployOps ou de
+      MonoOps. Le bouncer exige au moins une adresse d'administration dans
+      crowdsec_allowlist_cidrs (docs/crowdsec.md).
+
+- name: Collecter les paquets installés pour CrowdSec
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Mémoriser la présence de CrowdSec
+  ansible.builtin.set_fact:
+    crowdsec_package_present: "{{ 'crowdsec' in ansible_facts.packages }}"
+
+- name: Signaler les tâches CrowdSec non simulables
+  ansible.builtin.debug:
+    msg: >-
+      CrowdSec n'est pas encore installé : sa configuration et ses collections
+      seront appliquées lors de l'exécution réelle du playbook.
+  when:
+    - ansible_check_mode
+    - not crowdsec_package_present
+
+- name: Créer le répertoire des clés APT
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Télécharger la clé de signature du dépôt CrowdSec
+  ansible.builtin.get_url:
+    url: "{{ crowdsec_repo_key_url }}"
+    dest: /etc/apt/keyrings/crowdsec.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configurer le dépôt officiel CrowdSec
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/crowdsec.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: {{ crowdsec_repo_url }}
+      Suites: any
+      Components: main
+      Signed-By: /etc/apt/keyrings/crowdsec.asc
+  register: crowdsec_repo
+
+# CROWDSEC_SETUP_UNATTENDED_DISABLE : le paquet ne génère pas ses propres
+# acquisitions (« cscli setup unattended ») ; celles du rôle sont explicites.
+# Lors des mises à jour, cscli setup s'arrête de lui-même en voyant les
+# fichiers du rôle dans acquis.d.
+- name: Installer le moteur CrowdSec
+  ansible.builtin.apt:
+    name: crowdsec
+    state: present
+    update_cache: "{{ crowdsec_repo is changed }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    CROWDSEC_SETUP_UNATTENDED_DISABLE: "1"
+  when: not ansible_check_mode or crowdsec_package_present
+
+- name: Configurer CrowdSec
+  when: not ansible_check_mode or crowdsec_package_present
+  block:
+    # L'API locale écoute par défaut sur 127.0.0.1:8080, port de l'API de
+    # DeployOps. Le paquet ne démarre pas CrowdSec si le port est pris.
+    - name: Déplacer l'API locale de CrowdSec sur son port dédié
+      ansible.builtin.replace:
+        path: "{{ crowdsec_config_dir }}/config.yaml"
+        regexp: '^(\s*listen_uri:\s*)127\.0\.0\.1:\d+\s*$'
+        replace: '\g<1>127.0.0.1:{{ crowdsec_lapi_port }}'
+      notify: Restart crowdsec
+
+    - name: Pointer cscli et le moteur vers ce port
+      ansible.builtin.replace:
+        path: "{{ crowdsec_config_dir }}/local_api_credentials.yaml"
+        regexp: '^(url:\s*)http://127\.0\.0\.1:\d+/?\s*$'
+        replace: '\g<1>http://127.0.0.1:{{ crowdsec_lapi_port }}'
+      no_log: true
+      notify: Restart crowdsec
+
+    - name: Vérifier les collections installées
+      ansible.builtin.stat:
+        path: "{{ crowdsec_config_dir }}/collections/{{ item | basename }}.yaml"
+      loop: "{{ crowdsec_collections }}"
+      register: crowdsec_collection_stat
+
+    - name: Mettre à jour l'index du hub avant installation
+      ansible.builtin.command:
+        cmd: cscli hub update
+      changed_when: false
+      when: crowdsec_collection_stat.results | rejectattr('stat.exists') | list | length > 0
+
+    - name: Installer les collections (parseurs et scénarios officiels)
+      ansible.builtin.command:
+        argv: [cscli, collections, install, "{{ item.item }}"]
+      loop: "{{ crowdsec_collection_stat.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not item.stat.exists
+      changed_when: true
+      notify: Restart crowdsec
+
+    - name: Retirer la liste blanche des réseaux privés du hub
+      ansible.builtin.command:
+        argv: [cscli, parsers, remove, "{{ crowdsec_default_private_whitelist }}"]
+        removes: "{{ crowdsec_config_dir }}/parsers/s02-enrich/whitelists.yaml"
+      notify: Restart crowdsec
+
+    - name: Créer les répertoires de configuration locale
+      ansible.builtin.file:
+        path: "{{ crowdsec_config_dir }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - acquis.d
+        - parsers/s02-enrich
+        - postoverflows/s01-whitelist
+
+    # Fichiers « setup.*.yaml » d'une installation antérieure : ils
+    # doublonneraient les acquisitions du rôle (SSH compté deux fois).
+    - name: Rechercher les acquisitions générées par cscli setup
+      ansible.builtin.find:
+        paths: "{{ crowdsec_config_dir }}/acquis.d"
+        patterns: "setup.*.yaml"
+        # find compare depuis le début de chaque ligne.
+        contains: '# Configuration generated by "cscli setup"'
+      register: crowdsec_generated_acquis
+
+    - name: Retirer les acquisitions générées par cscli setup
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ crowdsec_generated_acquis.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      notify: Restart crowdsec
+
+    - name: Configurer les acquisitions de journaux
+      ansible.builtin.template:
+        src: "{{ item.name }}.j2"
+        dest: "{{ crowdsec_config_dir }}/acquis.d/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - {name: homelab-sshd.yaml, enabled: true}
+        - {name: homelab-kernel.yaml, enabled: "{{ ufw_enabled | bool }}"}
+        - {name: homelab-docker.yaml, enabled: "{{ deployops_enabled | bool }}"}
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.enabled | bool
+      notify: Restart crowdsec
+
+    - name: Retirer les acquisitions des sources désactivées
+      ansible.builtin.file:
+        path: "{{ crowdsec_config_dir }}/acquis.d/{{ item.name }}"
+        state: absent
+      loop:
+        - {name: homelab-kernel.yaml, enabled: "{{ ufw_enabled | bool }}"}
+        - {name: homelab-docker.yaml, enabled: "{{ deployops_enabled | bool }}"}
+      loop_control:
+        label: "{{ item.name }}"
+      when: not item.enabled | bool
+      notify: Restart crowdsec
+
+    - name: Installer le parseur d'adresse réelle derrière Cloudflare Tunnel
+      ansible.builtin.template:
+        src: homelab-cloudflare-real-ip.yaml.j2
+        dest: "{{ crowdsec_config_dir }}/parsers/s02-enrich/homelab-cloudflare-real-ip.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart crowdsec
+
+    - name: Installer la liste blanche ciblée
+      ansible.builtin.template:
+        src: homelab-allowlist.yaml.j2
+        dest: "{{ crowdsec_config_dir }}/postoverflows/s01-whitelist/homelab-allowlist.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart crowdsec
+
+    - name: Configurer le mode simulation (détection seule)
+      ansible.builtin.template:
+        src: simulation.yaml.j2
+        dest: "{{ crowdsec_config_dir }}/simulation.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart crowdsec
+
+    - name: Valider la configuration de CrowdSec
+      ansible.builtin.command:
+        cmd: crowdsec -t
+      changed_when: false
+      check_mode: false
+
+    - name: Activer et démarrer CrowdSec
+      ansible.builtin.systemd_service:
+        name: crowdsec.service
+        enabled: true
+        state: started
+
+# Blocage sur l'hôte : seulement après validation de la détection
+# (docs/crowdsec.md). Le paquet enregistre lui-même sa clé auprès de l'API
+# locale et reprend son port.
+- name: Installer le bouncer nftables
+  when:
+    - crowdsec_firewall_bouncer_enabled | bool
+    - not ansible_check_mode or crowdsec_package_present
+  block:
+    - name: Installer le paquet du bouncer nftables
+      ansible.builtin.apt:
+        name: crowdsec-firewall-bouncer-nftables
+        state: present
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    # Hook input seulement : le trafic des conteneurs (forward) reste filtré
+    # par DOCKER-USER ; les ports de DeployOps sont liés à 127.0.0.1.
+    - name: Limiter le bouncer au trafic destiné à l'hôte
+      ansible.builtin.replace:
+        path: "{{ crowdsec_config_dir }}/bouncers/crowdsec-firewall-bouncer.yaml"
+        regexp: '^nftables_hooks:\n  - input\n  - forward\n'
+        replace: "nftables_hooks:\n  - input\n"
+      notify: Restart crowdsec firewall bouncer
+
+    - name: Activer et démarrer le bouncer nftables
+      ansible.builtin.systemd_service:
+        name: crowdsec-firewall-bouncer.service
+        enabled: true
+        state: started

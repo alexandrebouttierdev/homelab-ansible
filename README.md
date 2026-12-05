@@ -10,7 +10,7 @@
   <br><br>
   <strong>Provisionner un serveur domestique sans transformer son administration en usine à gaz.</strong>
   <br>
-  Debian · sécurité · Docker Engine · supervision · Cloudflare Tunnel
+  Debian · sécurité · Docker Engine · DeployOps · CrowdSec · supervision · Cloudflare Tunnel
   <br><br>
   <a href="#-démarrage-rapide">Démarrage rapide</a> ·
   <a href="#-architecture">Architecture</a> ·
@@ -26,9 +26,10 @@
 **Debian 13 (Trixie)**. Le projet vise une infrastructure simple à comprendre,
 reproductible et adaptée aux ressources limitées d’un serveur personnel.
 
-Ansible prépare l’hôte et installe Coolify ; **Coolify garde la responsabilité
-des déploiements applicatifs**, de PostgreSQL et de leurs sauvegardes. Ansible
-ne touche pas aux données applicatives.
+Ansible prépare l’hôte, installe et met à jour
+[DeployOps](https://github.com/alexandrebouttierdev/deployops) ;
+**DeployOps garde la responsabilité des déploiements applicatifs**, de leurs
+bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 
 > **Déploiement manuel uniquement.** GitHub Actions contrôle le dépôt, mais ne
 > se connecte jamais au serveur et ne déclenche aucun changement en production.
@@ -38,39 +39,43 @@ ne touche pas aux données applicatives.
 | Domaine | Composants |
 | --- | --- |
 | Socle système | Debian, paquets de base, fuseau horaire français (Europe/Paris), Chrony, journald, mises à jour de sécurité |
-| Accès et sécurité | compte administrateur, SSH, AppArmor, UFW, Fail2ban, paramètres noyau |
-| Conteneurs | Docker Engine, Compose, Buildx, Coolify, rotation des logs, règles réseau |
+| Accès et sécurité | compte administrateur, SSH, AppArmor, UFW, Fail2ban, paramètres noyau, [CrowdSec](docs/crowdsec.md) (détection seule) |
+| Conteneurs | Docker Engine, Compose, Buildx, rotation des logs, filtre `DOCKER-USER` persistant |
+| Déploiement | [DeployOps](docs/deployops.md) (Docker Compose, Traefik, PostgreSQL, Cloudflare Tunnel) et sa sauvegarde quotidienne |
 | Supervision | [MonoOps](https://github.com/alexandrebouttierdev/monoops) : métriques, journaux, alertes, sauvegardes restic, scans Grype |
 | Optionnels | Cloudflare Tunnel, activé explicitement |
 
 ## 🏗️ Architecture
 
 <p align="center">
-  <img src="docs/images/homelab-architecture.svg" alt="Schéma du homelab : Internet passe par OPNsense avec CrowdSec et le switch TP-Link vers le poste Fedora et un Dell OptiPlex 3060 sous Debian 13 (Intel Core i5-8500, 16 Go RAM, SSD NVMe 256 Go, HDD 1 To), avec MonoOps, Docker, Coolify, PostgreSQL, Cloudflare Tunnel et sauvegardes." width="100%">
+  <img src="docs/images/homelab-architecture.svg" alt="Schéma du homelab : Internet passe par la Livebox, OPNsense (Suricata, Unbound) et le switch TP-Link vers le poste d’administration et un Dell OptiPlex 3060 sous Debian 13 (Intel Core i5-8500, 16 Go RAM, SSD NVMe 256 Go, HDD 1 To), avec MonoOps, CrowdSec, Docker, DeployOps, PostgreSQL, Cloudflare Tunnel et sauvegardes." width="100%">
 </p>
 
 ### Frontières de responsabilité
 
-- **Ansible** : Debian, SSH, firewall, Docker Engine, installation initiale de
-  Coolify, MonoOps et services natifs.
-- **Coolify** : déploiements applicatifs, conteneurs gérés par Coolify, PostgreSQL,
-  API NestJS et sauvegardes PostgreSQL.
-- **Hors périmètre** : configuration d’OPNsense et du switch, VLAN, partitionnement
-  du HDD et déploiement des applications.
+- **Ansible** : Debian, SSH, firewall, Docker Engine, installation et mise à
+  jour de DeployOps (version épinglée), CrowdSec, MonoOps et services natifs.
+- **DeployOps** : déploiements applicatifs, conteneurs, bases PostgreSQL et API
+  des applications, domaines (HTTPS par Cloudflare).
+- **Manuel (documenté)** : OPNsense ([Suricata](docs/suricata-opnsense.md),
+  [Unbound](docs/unbound-opnsense.md)), switch, VLAN, Cloudflare,
+  partitionnement du HDD, installation de Debian
+  ([guide](docs/installation-debian13.md)).
 
 > **Réseau Docker :** les ports publiés par Docker peuvent contourner les règles
-> UFW habituelles. Le rôle Docker filtre ces ports avec `DOCKER-USER` et les
-> limite au réseau d’administration et aux réseaux Docker internes. Inspecter
-> les ports et les chaînes effectives avant toute exposition. Ne pas publier
-> PostgreSQL ou Redis sur Internet.
+> UFW habituelles. Le rôle Docker filtre ces ports dans une chaîne dédiée
+> appelée depuis `DOCKER-USER`, rejouée à chaque démarrage de Docker, et les
+> limite au réseau d’administration et aux réseaux Docker internes. Traefik et
+> l’API DeployOps sont de plus liés à `127.0.0.1`. Ne pas publier PostgreSQL
+> ou Redis.
 
 ## 🚀 Démarrage rapide
 
 ### 1. Prérequis
 
-**Sur le serveur Debian**
+**Sur le serveur Debian** (étapes manuelles : [installation-debian13.md](docs/installation-debian13.md))
 
-- Debian 13 installé, avec les comptes `root` et `alex` ;
+- Debian 13 minimale installée, avec les comptes `root` et `alex` ;
 - SSH actif et clé publique du poste de contrôle autorisée pour `alex` ;
 - accès réseau stable et adresse IP connue ;
 - mot de passe root défini pour le bootstrap initial.
@@ -104,8 +109,8 @@ La clé publique locale est lue depuis
 
 ```bash
 ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519
-ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@192.168.1.24
-ssh -i ~/.ssh/homelab_ed25519 alex@192.168.1.24
+ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@IP_DU_SERVEUR
+ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@IP_DU_SERVEUR
 ```
 
 ### 4. Bootstrap initial et préflight automatiques
@@ -119,7 +124,8 @@ Lancer le script depuis le dépôt :
 ```
 
 Le script demande d’abord le mot de passe root pour le bootstrap, puis le mot
-de passe Linux d’`alex` pour le préflight. Ces mots de passe sont demandés à
+de passe Linux d’`alex` pour le préflight (et le mot de passe du Vault s’il
+est déjà chiffré). Ces mots de passe sont demandés à
 l’exécution et ne sont pas stockés dans le dépôt. La nouvelle connexion SSH
 est ouverte automatiquement entre les deux étapes.
 
@@ -132,33 +138,32 @@ est ouverte automatiquement entre les deux étapes.
 ansible homelab -m ping
 
 # Prévisualiser les changements
-ansible-playbook playbooks/site.yml --check --diff --ask-become-pass
+ansible-playbook playbooks/site.yml --check --diff --ask-become-pass --ask-vault-pass
 
 # Appliquer la configuration
-ansible-playbook playbooks/site.yml --ask-become-pass
+ansible-playbook playbooks/site.yml --ask-become-pass --ask-vault-pass
 
 # Vérifier les services après déploiement
-ansible-playbook playbooks/verify.yml --ask-become-pass
+ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass
 ```
 
-Le playbook exécute le script officiel de Coolify en root lors de sa première
-installation. Il configure le pool réseau Docker `172.20.0.0/14` (sous-réseaux
-`/24`) pour éviter le chevauchement avec les futurs VLAN `10.0.x.x`, puis
-installe Coolify sous `/data/coolify`. Le script n’est pas relancé si
-`/data/coolify/source/.env` existe déjà.
+Playbooks ciblés : `security.yml`, `docker.yml`, `deployops.yml`,
+`crowdsec.yml`, `monitoring.yml`, `cloudflare-tunnel.yml`, et
+`pre-reinstall-inventory.yml` (relevé en lecture seule avant réinstallation).
 
-Après le déploiement, ouvre `http://IP_LOCALE_SERVEUR:8000` depuis le réseau
-d’administration et crée le compte initial Coolify. Les ports `8000`, `6001`,
-`6002`, `80` et `443` sont autorisés uniquement depuis `admin_cidr` ; aucune
-redirection Internet n’est créée. Le script officiel est téléchargé depuis
-`cdn.coollabs.io` et exécuté avec les privilèges root : Ansible ne peut pas
-simuler cette installation en mode `--check`.
+Le rôle `deployops` construit l’image de DeployOps au commit épinglé,
+génère `/opt/deployops/.env` depuis le Vault et démarre la pile Compose
+(Traefik lié à `127.0.0.1`, publication par Cloudflare Tunnel). Créer ensuite
+l’administrateur : voir [DeployOps](docs/deployops.md).
 
-MonoOps est installé par Ansible avec le site (port `9090`, le `8080`
-amont étant pris par le proxy Coolify). Dès le déploiement, ouvrez
-`http://IP_LOCALE_SERVEUR:9090` depuis le réseau d’administration : le compte
-initial est `admin` / `admin` et l’interface impose aussitôt un nouveau mot de
-passe. Voir [Déploiement applicatif](docs/DEPLOIEMENT-APPLICATIONS.md).
+MonoOps est installé avec le site (port `9090`, le `8080` étant l’API
+DeployOps). Dès le déploiement, ouvrez `http://IP_LOCALE_SERVEUR:9090` depuis
+le réseau d’administration : le compte initial est `admin` / `admin` et
+l’interface impose aussitôt un nouveau mot de passe. Voir
+[MonoOps](docs/monoops.md).
+
+CrowdSec est installé en **détection seule** (simulation, aucun bouncer) :
+voir [CrowdSec](docs/crowdsec.md) avant tout passage en blocage.
 
 Lors d’une première prévisualisation, les règles UFW, le démarrage des
 services installés par le playbook et la configuration du swap peuvent ne pas
@@ -196,10 +201,13 @@ d’exemple.
 | `ufw_enabled` | `true` | Pare-feu local |
 | `fail2ban_enabled` | `true` | Protection des tentatives SSH |
 | `docker_add_admin_user` | `false` | Évite d’accorder à `alex` l’accès root via Docker |
-| `coolify_enabled` | `true` | Installation initiale Coolify par Ansible |
+| `deployops_enabled` | `true` | DeployOps, commit épinglé (`deployops_version`) |
+| `deployops_public_url` | `https://deploy.example.com` | **À définir** : nom publié dans le tunnel |
+| `crowdsec_enabled` | `true` | CrowdSec, détection (`crowdsec_simulation: true`) |
+| `crowdsec_firewall_bouncer_enabled` | `false` | Blocage nftables, après validation seulement |
 | `monoops_enabled` | `true` | MonoOps installé depuis une release épinglée (SHA-256) |
 | `monoops_*_enabled` | `true` | Modules sauvegardes, vulnérabilités, nettoyage du journal, alimentation |
-| `cloudflared_enabled` | `false` | À activer après ajout du token au Vault |
+| `cloudflared_enabled` | `false` | Tunnel natif distinct de celui de DeployOps, à activer après ajout du token au Vault |
 
 ## 🧪 Vérifications automatiques
 
@@ -224,10 +232,19 @@ Pour lancer les mêmes contrôles localement :
 
 | Guide | Contenu |
 | --- | --- |
-| [Architecture](docs/ARCHITECTURE.md) | Composants, réseau et séparation Ansible/Coolify |
-| [Sécurité](docs/SECURITY.md) | SSH, firewall, Docker, AppArmor, secrets |
-| [Déploiement applicatif](docs/DEPLOIEMENT-APPLICATIONS.md) | Coolify, MonoOps et Cloudflare |
-| [Sauvegardes](docs/SAUVEGARDES.md) | Sauvegardes PostgreSQL et données Coolify |
+| [Installation Debian 13](docs/installation-debian13.md) | Étapes manuelles et procédure complète de provisionnement du Dell |
+| [Architecture](docs/architecture.md) | Réseau, composants, ports et frontières de responsabilité |
+| [Architecture de sécurité](docs/security-architecture.md) | Défense en profondeur, de Cloudflare à AppArmor |
+| [Sécurité](docs/SECURITY.md) | Règles : SSH, firewall, Docker, secrets, privilèges |
+| [Docker](docs/docker.md) | Installation, démon, réseaux, ports, filtre `DOCKER-USER` |
+| [DeployOps](docs/deployops.md) | Installation, Cloudflare Tunnel, mise à jour |
+| [MonoOps](docs/monoops.md) | Supervision, première connexion, mise à jour, réinstallation |
+| [CrowdSec](docs/crowdsec.md) | Acquisitions, détection, passage en blocage, déblocage |
+| [Suricata sur OPNsense](docs/suricata-opnsense.md) | IDS réseau (manuel) |
+| [Unbound sur OPNsense](docs/unbound-opnsense.md) | DNS du LAN (manuel) |
+| [Sauvegarde et restauration](docs/backup-restore.md) | Avant réinstallation, DeployOps, données applicatives, secrets |
+| [Tests](docs/security-testing.md) | Banc VirtualBox et tests de détection non agressifs |
+| [Audit de migration](docs/audit-migration-debian13.md) | Audit et plan de la migration Debian 13 / DeployOps / CrowdSec |
 | [Maintenance](docs/MAINTENANCE.md) | Mises à jour, commandes et idempotence |
 | [Exploitation](docs/OPERATIONS.md) | Vérifications système et services |
 | [Récupération](docs/RECOVERY.md) | SSH, firewall, Docker et incidents |
@@ -242,13 +259,15 @@ pour Claude Code et Cursor sont dans [`CLAUDE.md`](CLAUDE.md) et
 
 ## ⚠️ Limites et précautions
 
-- Ce dépôt installe Coolify mais **ne gère pas** ses applications ni les
-  sauvegardes PostgreSQL.
+- Ce dépôt installe DeployOps mais **ne gère pas** ses applications ni leurs
+  données ; leurs bases sont à sauvegarder séparément
+  ([sauvegardes](docs/backup-restore.md#32-données-des-applications-non-automatisé)).
 - Il ne formate aucun disque et ne déplace aucune donnée persistante.
 - UFW seul ne suffit pas pour conclure qu’un port Docker est filtré.
 - Le groupe `docker` est pratiquement équivalent à root ; seul le proxy
   restreint de MonoOps (`monoops-docker-proxy`, routes GET en liste
-  blanche) en est membre.
+  blanche) en est membre. Le Worker de DeployOps monte le socket Docker
+  (équivalent root, choix de DeployOps).
 - Toute exposition d’un service via Cloudflare doit être explicitement définie
   et protégée, par exemple avec Cloudflare Access pour une interface d’administration.
 - Vérifier l’inventaire, les variables et l’état réel du serveur avant chaque

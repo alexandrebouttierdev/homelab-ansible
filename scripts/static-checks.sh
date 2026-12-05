@@ -16,7 +16,7 @@ echo "==> Recherche de secrets potentiels"
 if grep -RInE --exclude-dir=.venv --exclude-dir=.git --exclude='*.zip' \
   --exclude='vault.yml.example' --exclude='static-checks.sh' \
   --exclude-dir=agent-tools \
-  'BEGIN (RSA |OPENSSH )?PRIVATE KEY|cloudflared_tunnel_token:[[:space:]]*"[^"]{40,}"' \
+  'BEGIN (RSA |OPENSSH )?PRIVATE KEY|(cloudflared_tunnel_token|deployops_cloudflare_tunnel_token):[[:space:]]*"[^"]{40,}"|deployops_(postgres_password|redis_password|encryption_key):[[:space:]]*"[^"R<][^"]{15,}"|^(CLOUDFLARE_TUNNEL_TOKEN|POSTGRES_PASSWORD|DEPLOYOPS_REDIS_PASSWORD|DEPLOYOPS_ENCRYPTION_KEY)=[^{[:space:]]' \
   . ; then
   echo "FAIL: secret potentiel détecté" >&2
   exit 1
