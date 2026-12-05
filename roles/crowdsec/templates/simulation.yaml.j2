@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# true : mode détection. Les alertes sont enregistrées, aucune décision n'est
+# appliquée, même si un bouncer est installé (docs/crowdsec.md).
+simulation: {{ crowdsec_simulation | bool | lower }}
+exclusions: []

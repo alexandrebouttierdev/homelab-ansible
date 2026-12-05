@@ -51,22 +51,86 @@
   changed_when: false
   when: docker_install | bool
 
-- name: Vérifier si Coolify est installé
-  ansible.builtin.stat:
-    path: "{{ coolify_data_dir }}/source/.env"
-  register: verify_coolify_install
-  when: coolify_enabled | bool
+- name: Vérifier que le filtre DOCKER-USER est actif
+  ansible.builtin.systemd_service:
+    name: docker-user-filter.service
+    state: started
+    enabled: true
+  check_mode: true
+  register: verify_docker_user_filter
+  failed_when: verify_docker_user_filter is changed or verify_docker_user_filter is failed
+  when:
+    - not ansible_check_mode
+    - docker_install | bool
 
-- name: Exiger l'installation de Coolify après un déploiement réel
+- name: Lire la chaîne DOCKER-USER
+  ansible.builtin.command:
+    cmd: iptables -S DOCKER-USER
+  register: verify_docker_user
+  changed_when: false
+  check_mode: false
+  when:
+    - not ansible_check_mode
+    - docker_install | bool
+
+- name: Exiger le saut vers le filtre du homelab dans DOCKER-USER
   ansible.builtin.assert:
     that:
-      - verify_coolify_install.stat.exists
+      - "'-A DOCKER-USER -j HOMELAB-DOCKER-USER' in verify_docker_user.stdout_lines"
     fail_msg: >-
-      Coolify a été activé mais son installation est absente.
-      Exécuter le playbook site.yml sans --check.
+      Le filtre HOMELAB-DOCKER-USER n'est pas appliqué : les ports publiés
+      par Docker seraient joignables hors du LAN. Voir docs/docker.md.
   when:
-    - coolify_enabled | bool
     - not ansible_check_mode
+    - docker_install | bool
+
+- name: Lister les services DeployOps en cours d'exécution
+  ansible.builtin.command:
+    argv: [docker, compose, --project-directory, /opt/deployops, ps, --status, running, --services]
+  register: verify_deployops_services
+  changed_when: false
+  check_mode: false
+  when:
+    - not ansible_check_mode
+    - deployops_enabled | bool
+
+- name: Exiger tous les services de DeployOps
+  ansible.builtin.assert:
+    that:
+      - verify_deployops_missing | length == 0
+    fail_msg: "Services DeployOps arrêtés : {{ verify_deployops_missing | join(', ') }}"
+  vars:
+    verify_deployops_missing: >-
+      {{ ['postgres', 'redis', 'buildkitd', 'traefik', 'cloudflared', 'api', 'worker']
+         | difference(verify_deployops_services.stdout_lines) }}
+  when:
+    - not ansible_check_mode
+    - deployops_enabled | bool
+
+- name: Vérifier que l'API DeployOps est prête
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ deployops_api_port }}/ready"
+    status_code: 200
+  register: verify_deployops_http
+  retries: 5
+  delay: 3
+  until: verify_deployops_http.status == 200
+  when:
+    - not ansible_check_mode
+    - deployops_enabled | bool
+
+- name: Vérifier la sauvegarde planifiée de DeployOps
+  ansible.builtin.systemd_service:
+    name: deployops-backup.timer
+    state: started
+    enabled: true
+  check_mode: true
+  register: verify_deployops_backup
+  failed_when: verify_deployops_backup is changed or verify_deployops_backup is failed
+  when:
+    - not ansible_check_mode
+    - deployops_enabled | bool
+    - deployops_backup_timer_enabled | bool
 
 - name: Vérifier que MonoOps et son proxy Docker sont actifs
   ansible.builtin.systemd_service:
@@ -112,6 +176,37 @@
     - not ansible_check_mode
     - monoops_enabled | bool
 
+- name: Vérifier que CrowdSec est actif
+  ansible.builtin.systemd_service:
+    name: crowdsec.service
+    state: started
+    enabled: true
+  check_mode: true
+  register: verify_crowdsec
+  failed_when: verify_crowdsec is changed or verify_crowdsec is failed
+  when:
+    - not ansible_check_mode
+    - crowdsec_enabled | bool
+
+- name: Vérifier que l'API locale de CrowdSec répond
+  ansible.builtin.command:
+    cmd: cscli lapi status
+  changed_when: false
+  check_mode: false
+  when:
+    - not ansible_check_mode
+    - crowdsec_enabled | bool
+
+- name: Lire le mode de CrowdSec
+  ansible.builtin.command:
+    cmd: cscli simulation status
+  register: verify_crowdsec_simulation
+  changed_when: false
+  check_mode: false
+  when:
+    - not ansible_check_mode
+    - crowdsec_enabled | bool
+
 - name: Vérifier que le tunnel Cloudflare est actif
   ansible.builtin.systemd_service:
     name: cloudflared-homelab.service
@@ -142,13 +237,16 @@
   ansible.builtin.debug:
     msg:
       - "============================================================"
-      - "PROVISIONNEMENT VALIDÉ : Debian prêt pour Coolify,"
-      - "PostgreSQL et les APIs NestJS."
+      - "PROVISIONNEMENT VALIDÉ"
       - "UFW : {{ verify_ufw.stdout_lines | default([]) | first | default('n/a', true) }}"
       - >-
-        Coolify : {{ 'http://' ~ (ansible_host | default(inventory_hostname)) ~ ':8000' if coolify_enabled | bool else 'désactivé' }}
+        DeployOps : {{ deployops_public_url ~ ' (API locale 127.0.0.1:' ~ (deployops_api_port | string) ~ ')'
+        if deployops_enabled | bool else 'désactivé' }}
       - >-
         MonoOps : {{ 'http://' ~ (ansible_host | default(inventory_hostname)) ~ ':' ~ (monoops_port | string) if monoops_enabled | bool else 'désactivé' }}
-      - "Prochaine étape : docs/DEPLOIEMENT-APPLICATIONS.md"
-      - "Sauvegardes : docs/SAUVEGARDES.md"
+      - >-
+        CrowdSec : {{ ('actif, ' ~ ('blocage nftables ACTIF' if crowdsec_firewall_bouncer_enabled | bool else 'aucun bouncer')
+        ~ ', simulation ' ~ ('globale' if crowdsec_simulation | bool else 'désactivée'))
+        if crowdsec_enabled | bool else 'désactivé' }}
+      - "Applications : docs/deployops.md ; sauvegardes : docs/backup-restore.md"
       - "============================================================"

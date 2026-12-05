@@ -1,0 +1,7 @@
+---
+- name: Installation ou mise à jour de DeployOps (Docker Compose)
+  hosts: homelab
+  become: true
+  roles:
+    - role: deployops
+      tags: [deployops]

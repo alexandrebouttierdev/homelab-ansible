@@ -15,14 +15,14 @@
       monoops_grype_version et monoops_grype_sha256) avec des
       releases vérifiées.
 
-- name: Refuser un port déjà utilisé par Coolify
+- name: Refuser un port déjà utilisé par DeployOps ou CrowdSec
   ansible.builtin.assert:
     that:
-      - monoops_port | int not in (coolify_ports | map('int') | list + [8080])
+      - monoops_port | int not in [80, 443, deployops_api_port | int, crowdsec_lapi_port | int]
     fail_msg: >-
-      Le port {{ monoops_port }} est réservé à Coolify (8080 : tableau
-      de bord Traefik du proxy Coolify). Choisir un autre monoops_port.
-  when: coolify_enabled | bool
+      Le port {{ monoops_port }} est réservé (Traefik 80/443, API DeployOps
+      {{ deployops_api_port }}, API locale CrowdSec {{ crowdsec_lapi_port }}).
+      Choisir un autre monoops_port.
 
 - name: Vérifier si la release épinglée est déjà extraite
   ansible.builtin.stat:

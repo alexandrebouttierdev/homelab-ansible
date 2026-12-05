@@ -3,3 +3,10 @@
   ansible.builtin.systemd_service:
     name: docker
     state: restarted
+
+- name: Apply DOCKER-USER filter
+  ansible.builtin.systemd_service:
+    name: docker-user-filter.service
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode or docker_user_filter_unit is not changed

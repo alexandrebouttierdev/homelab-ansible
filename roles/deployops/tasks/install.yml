@@ -1,0 +1,289 @@
+---
+- name: Vérifier les paramètres de DeployOps
+  ansible.builtin.assert:
+    that:
+      - docker_install | bool
+      - deployops_version is match('^[0-9a-f]{40}$')
+      - deployops_public_url is match('^https://[^/]+$')
+      - "'example.com' not in deployops_public_url"
+    fail_msg: >-
+      DeployOps exige Docker, un commit exact dans deployops_version et une
+      URL publique https://nom (sans chemin) dans deployops_public_url
+      (inventory/group_vars/all/main.yml).
+
+- name: Vérifier les secrets de DeployOps (Ansible Vault)
+  ansible.builtin.assert:
+    that:
+      - deployops_postgres_password is defined
+      - deployops_postgres_password | length >= 16
+      - deployops_redis_password is defined
+      - deployops_redis_password | length >= 16
+      - "'REMPLACER' not in (deployops_postgres_password ~ deployops_redis_password)"
+      - deployops_encryption_key is defined
+      - deployops_encryption_key is match('^[A-Za-z0-9+/_-]{43}=?$')
+      - deployops_cloudflare_tunnel_token is defined
+      - deployops_cloudflare_tunnel_token | length > 20
+      - "'REMPLACER' not in deployops_cloudflare_tunnel_token"
+      - >-
+        not (cloudflared_enabled | bool) or
+        deployops_cloudflare_tunnel_token != cloudflared_tunnel_token
+    fail_msg: >-
+      Définir dans inventory/group_vars/all/vault.yml : deployops_postgres_password,
+      deployops_redis_password (16 caractères au moins),
+      deployops_encryption_key (openssl rand -base64 32, ou la clé d'origine
+      pour une restauration) et deployops_cloudflare_tunnel_token, distinct
+      du tunnel natif. Voir docs/deployops.md.
+  no_log: true
+
+# BuildKit rootless (ADR-008 de DeployOps) exige les espaces de noms
+# utilisateur non privilégiés. Debian 13 les autorise par défaut ; ces deux
+# réglages ne sont posés que si le noyau les restreint (même logique que
+# l'install.sh de DeployOps).
+- name: Lire les restrictions des espaces de noms utilisateur
+  ansible.builtin.command:
+    cmd: "cat /proc/sys/kernel/{{ item }}"
+  loop:
+    - apparmor_restrict_unprivileged_userns
+    - unprivileged_userns_clone
+  register: deployops_userns
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Autoriser les espaces de noms utilisateur pour BuildKit rootless
+  ansible.posix.sysctl:
+    name: "kernel.{{ item.item }}"
+    value: "{{ '0' if item.item == 'apparmor_restrict_unprivileged_userns' else '1' }}"
+    sysctl_file: /etc/sysctl.d/60-deployops-userns.conf
+    state: present
+    reload: true
+  loop: "{{ deployops_userns.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: >-
+    item.rc == 0 and (
+    (item.item == 'apparmor_restrict_unprivileged_userns' and item.stdout | trim == '1') or
+    (item.item == 'unprivileged_userns_clone' and item.stdout | trim == '0'))
+
+- name: Créer le répertoire d'installation de DeployOps
+  ansible.builtin.file:
+    path: "{{ deployops_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  register: deployops_install_dir_result
+
+# En --check sur un hôte neuf, le répertoire n'est que simulé.
+- name: Détecter une installation seulement simulée
+  ansible.builtin.set_fact:
+    deployops_simulated: "{{ ansible_check_mode and deployops_install_dir_result is changed }}"
+
+# Absent d'une Debian 13 minimale.
+- name: Installer git (récupération du code de DeployOps)
+  ansible.builtin.apt:
+    name: git
+    state: present
+  register: deployops_git_package
+
+- name: Récupérer le code de DeployOps au commit épinglé
+  ansible.builtin.git:
+    repo: "{{ deployops_repo_url }}"
+    dest: "{{ deployops_source_dir }}"
+    version: "{{ deployops_version }}"
+    force: false
+  register: deployops_source
+  when: not ansible_check_mode or deployops_git_package is not changed
+
+# En --check, le code n'est lisible que s'il est déjà au commit épinglé.
+- name: Déterminer si le code de DeployOps est disponible
+  ansible.builtin.set_fact:
+    deployops_source_ready: >-
+      {{ not ansible_check_mode or
+         (deployops_source is not skipped and deployops_source is not changed) }}
+
+- name: Vérifier si l'image de cette version existe déjà
+  ansible.builtin.command:
+    argv: [docker, image, inspect, --format, "{{ '{{.Id}}' }}", "{{ deployops_image }}"]
+  register: deployops_image_inspect
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Signaler les étapes DeployOps non simulables
+  ansible.builtin.debug:
+    msg: >-
+      L'image {{ deployops_image }} et les services Compose ne sont pas
+      construits ni démarrés en mode --check.
+  when:
+    - ansible_check_mode
+    - deployops_image_inspect.rc != 0
+
+# Aucune image n'est publiée par DeployOps : elle est construite sur le
+# serveur depuis le code épinglé (équivalent de « make image »).
+- name: Construire l'image DeployOps {{ deployops_image }}
+  ansible.builtin.command:
+    argv:
+      - docker
+      - build
+      - --build-arg
+      - "VERSION={{ deployops_version[:12] }}"
+      - --tag
+      - "{{ deployops_image }}"
+      - "{{ deployops_source_dir }}"
+  changed_when: true
+  timeout: 3600
+  when:
+    - deployops_image_inspect.rc != 0
+    - not ansible_check_mode
+
+- name: Vérifier si DeployOps est déjà installé
+  ansible.builtin.stat:
+    path: "{{ deployops_install_dir }}/.env"
+  register: deployops_env_stat
+
+- name: Lire l'image de l'installation existante
+  ansible.builtin.command:
+    argv: [sed, -n, "s/^DEPLOYOPS_IMAGE=//p", "{{ deployops_install_dir }}/.env"]
+  register: deployops_current_image
+  changed_when: false
+  check_mode: false
+  when: deployops_env_stat.stat.exists
+
+- name: Lister les services DeployOps en cours d'exécution
+  ansible.builtin.command:
+    argv: [docker, compose, --project-directory, "{{ deployops_install_dir }}", ps, --status, running, --services]
+  register: deployops_running
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: deployops_env_stat.stat.exists
+
+# Procédure de mise à jour de DeployOps : toujours sauvegarder d'abord. Le
+# backup.sh de la version en place est utilisé. Une sauvegarde en échec
+# arrête la mise à jour.
+- name: Sauvegarder DeployOps avant le changement de version
+  ansible.builtin.command:
+    argv: ["{{ deployops_install_dir }}/backup.sh", backup, "{{ deployops_backup_dir }}"]
+  environment:
+    DEPLOYOPS_BACKUP_KEEP: "{{ deployops_backup_keep | string }}"
+  changed_when: true
+  timeout: 1800
+  when:
+    - not ansible_check_mode
+    - deployops_env_stat.stat.exists
+    - deployops_current_image.stdout | trim != deployops_image
+    - "'postgres' in deployops_running.stdout_lines"
+
+- name: Installer les fichiers Compose et les scripts de DeployOps
+  ansible.builtin.copy:
+    src: "{{ deployops_source_dir }}/{{ item.src }}"
+    dest: "{{ deployops_install_dir }}/{{ item.dest }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ deployops_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  when: deployops_source_ready | bool
+
+# traefik.yaml de DeployOps, avec une seule différence : le journal d'accès
+# conserve l'en-tête Cf-Connecting-Ip (adresse du visiteur ajoutée par
+# Cloudflare). Derrière le tunnel, ClientHost est l'adresse de cloudflared ;
+# CrowdSec retrouve le visiteur par cet en-tête (docs/crowdsec.md).
+- name: Lire la configuration statique Traefik de DeployOps
+  ansible.builtin.slurp:
+    src: "{{ deployops_source_dir }}/deploy/compose/traefik.yaml"
+  register: deployops_traefik_upstream
+  when: deployops_source_ready | bool
+
+- name: Préparer la configuration Traefik
+  ansible.builtin.set_fact:
+    deployops_traefik_source: "{{ deployops_traefik_upstream.content | b64decode }}"
+  when: deployops_traefik_upstream is not skipped
+
+- name: Vérifier que traefik.yaml a la structure attendue
+  ansible.builtin.assert:
+    that:
+      - >-
+        deployops_traefik_source is search('\n      defaultMode: drop\n')
+      - >-
+        deployops_traefik_source is search('trustedIPs: \["'
+        ~ deployops_edge_cloudflared_ip ~ '"\]')
+    fail_msg: >-
+      deploy/compose/traefik.yaml a changé dans cette version de DeployOps :
+      adapter la tâche « Installer la configuration Traefik » du rôle deployops.
+  when: deployops_traefik_upstream is not skipped
+
+- name: Installer la configuration Traefik
+  ansible.builtin.copy:
+    dest: "{{ deployops_install_dir }}/traefik.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+    content: >-
+      {{ '# Géré par Ansible : deploy/compose/traefik.yaml de DeployOps '
+      ~ deployops_version[:12] ~ ',\n# plus l\'en-tête Cf-Connecting-Ip dans le journal d\'accès (CrowdSec).\n'
+      ~ (deployops_traefik_source | regex_replace('\n      defaultMode: drop\n',
+      '\n      defaultMode: drop\n      names:\n        Cf-Connecting-Ip: keep\n')) }}
+  when: deployops_traefik_upstream is not skipped
+  notify: Restart DeployOps Traefik
+
+- name: Lire le groupe propriétaire du socket Docker
+  ansible.builtin.getent:
+    database: group
+    key: docker
+    fail_key: false
+
+- name: Générer la configuration .env de DeployOps
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ deployops_install_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  when:
+    - not deployops_simulated
+    - (ansible_facts.getent_group | default({})).docker | default(none) is not none
+
+# setup.sh de DeployOps : crée le répertoire de données (UID 10001) et
+# complète .env sans jamais remplacer une valeur. Toutes les valeurs étant
+# fournies par Ansible, il ne génère rien.
+- name: Préparer le répertoire de données (setup.sh)
+  ansible.builtin.command:
+    cmd: ./setup.sh
+    chdir: "{{ deployops_install_dir }}"
+  register: deployops_setup
+  changed_when: deployops_setup.stdout is search('renseignée|créé depuis')
+  when: not ansible_check_mode
+
+- name: Démarrer DeployOps (migrations comprises)
+  ansible.builtin.command:
+    argv: [docker, compose, --project-directory, "{{ deployops_install_dir }}", up, --detach, --wait]
+  register: deployops_up
+  changed_when: deployops_up.stderr is search('Recreate|Creat')
+  timeout: 900
+  when: not ansible_check_mode
+
+- name: Installer l'unité de sauvegarde de DeployOps
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - deployops-backup.service
+    - deployops-backup.timer
+  register: deployops_backup_units
+
+- name: Activer la sauvegarde quotidienne de DeployOps
+  ansible.builtin.systemd_service:
+    name: deployops-backup.timer
+    enabled: "{{ deployops_backup_timer_enabled | bool }}"
+    state: "{{ 'started' if deployops_backup_timer_enabled | bool else 'stopped' }}"
+    daemon_reload: true
+  when: not ansible_check_mode or deployops_backup_units is not changed

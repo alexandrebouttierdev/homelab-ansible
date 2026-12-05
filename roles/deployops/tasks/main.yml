@@ -1,0 +1,9 @@
+---
+# DeployOps : plateforme de déploiement (API Go/Gin, console React, Worker,
+# PostgreSQL, Redis, BuildKit, Traefik, cloudflared), installée en Docker
+# Compose selon sa documentation (docs/installation/docker-compose.md et
+# homelab-cloudflare-tunnel.md). Ansible installe, configure et met à jour la
+# plateforme ; les applications et leurs données se gèrent dans DeployOps.
+- name: Installer DeployOps
+  ansible.builtin.import_tasks: install.yml
+  when: deployops_enabled | bool

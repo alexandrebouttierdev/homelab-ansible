@@ -4,6 +4,7 @@
 # Ne pas publier PostgreSQL/Redis ; s'appuyer aussi sur OPNsense et
 # Cloudflare Tunnel. Le rôle Docker applique séparément la politique
 # DOCKER-USER pour filtrer les ports publiés par les conteneurs.
+# DeployOps publie Traefik et son API sur 127.0.0.1 : aucun port à ouvrir.
 - name: Installer UFW
   ansible.builtin.apt:
     name: ufw
@@ -42,6 +43,50 @@
       Aucun port entrant n'est requis pour cloudflared.
   when: ufw_enabled | bool
 
+# Garde anti-coupure : SSH n'est autorisé que depuis admin_cidr. Si le poste
+# Ansible n'en fait pas partie (changement de réseau, VLAN), activer UFW
+# couperait la session en cours.
+- name: Lire l'adresse du poste d'administration vue par le serveur
+  ansible.builtin.command:
+    cmd: printenv SSH_CLIENT
+  become: false
+  register: firewall_ssh_client
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ufw_enabled | bool
+
+- name: Tester l'appartenance du poste d'administration à admin_cidr
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - >-
+        import ipaddress, sys;
+        sys.exit(0 if ipaddress.ip_address(sys.argv[1])
+        in ipaddress.ip_network(sys.argv[2], strict=False) else 3)
+      - "{{ firewall_ssh_client.stdout.split() | first }}"
+      - "{{ admin_cidr }}"
+  register: firewall_admin_in_cidr
+  changed_when: false
+  failed_when: firewall_admin_in_cidr.rc not in [0, 3]
+  check_mode: false
+  when:
+    - ufw_enabled | bool
+    - firewall_ssh_client.stdout | default('') | length > 0
+
+- name: Refuser d'activer UFW si le poste d'administration est hors admin_cidr
+  ansible.builtin.assert:
+    that:
+      - firewall_admin_in_cidr.rc == 0
+    fail_msg: >-
+      La connexion SSH provient de {{ firewall_ssh_client.stdout.split() | first }},
+      hors de admin_cidr ({{ admin_cidr }}). UFW couperait l'accès SSH :
+      corriger admin_cidr dans inventory/group_vars/all/main.yml.
+  when:
+    - ufw_enabled | bool
+    - firewall_admin_in_cidr is not skipped
+
 - name: Autoriser SSH depuis le réseau d'administration ({{ admin_cidr }})
   community.general.ufw:
     rule: allow
@@ -63,19 +108,6 @@
   when:
     - ufw_enabled | bool
     - monoops_enabled | bool
-    - not ansible_check_mode or firewall_ufw_binary.stat.exists
-
-- name: Autoriser les ports Coolify depuis le réseau d'administration ({{ admin_cidr }})
-  community.general.ufw:
-    rule: allow
-    port: "{{ item | string }}"
-    proto: tcp
-    from_ip: "{{ admin_cidr }}"
-    comment: "provision-serveur-coolify-{{ item }}"
-  loop: "{{ coolify_ports }}"
-  when:
-    - ufw_enabled | bool
-    - coolify_enabled | bool
     - not ansible_check_mode or firewall_ufw_binary.stat.exists
 
 - name: Définir la politique entrante par défaut (deny)
@@ -104,6 +136,15 @@
   when:
     - ufw_enabled | bool
     - docker_install | bool
+
+# Les blocages journalisés (« [UFW BLOCK] ») alimentent la détection des
+# scans de ports par CrowdSec (collection crowdsecurity/iptables).
+- name: Journaliser les paquets bloqués (niveau low)
+  community.general.ufw:
+    logging: "low"
+  when:
+    - ufw_enabled | bool
+    - not ansible_check_mode or firewall_ufw_binary.stat.exists
 
 - name: Activer UFW
   community.general.ufw:

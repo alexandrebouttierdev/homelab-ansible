@@ -14,6 +14,8 @@
     name:
       - curl
       - ca-certificates
+      # Requis par deb822_repository (absent d'une Debian 13 minimale).
+      - python3-debian
     state: present
   when: cloudflared_enabled | bool
 

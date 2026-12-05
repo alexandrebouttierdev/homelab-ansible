@@ -3,14 +3,17 @@
 ## Présentation du projet
 
 Ce dépôt provisionne un serveur Debian 13 avec Ansible. Consultez
-`README.md` pour les commandes, `docs/ARCHITECTURE.md` pour les frontières
+`README.md` pour les commandes, `docs/architecture.md` pour les frontières
 de responsabilité, et `docs/SECURITY.md` pour les règles de sécurité.
 
 Ansible gère l’hôte Debian, SSH, le firewall, AppArmor, Fail2ban, Docker
-Engine, l’installation initiale de Coolify, MonoOps et, lorsqu’il est
-activé, Cloudflare Tunnel. Coolify gère les déploiements applicatifs, PostgreSQL,
-les API NestJS et leurs sauvegardes. Ne faites pas gérer ces applications
-ou sauvegardes par Ansible.
+Engine et son filtre `DOCKER-USER`, l’installation et la mise à jour de
+DeployOps (commit épinglé) et de sa sauvegarde, CrowdSec (détection seule),
+MonoOps et, lorsqu’il est activé, le cloudflared natif. DeployOps gère les
+déploiements applicatifs, leurs conteneurs, leurs bases PostgreSQL et leurs
+domaines. Ne faites pas gérer ces applications ou leurs données par Ansible.
+OPNsense (Suricata, Unbound) est configuré à la main ; Coolify n’est plus
+utilisé et ne doit pas être réinstallé à côté de DeployOps.
 
 ## Règles impératives
 
@@ -33,8 +36,13 @@ ou sauvegardes par Ansible.
 - Ne formatez pas de disque, ne déplacez pas de données et ne modifiez
   pas les chemins persistants sans vérification des dépendances et accord.
 - Ne publiez pas de ports entrants pour remplacer Cloudflare Tunnel.
-- Ne touchez pas aux conteneurs applicatifs, à PostgreSQL ou à ses
-  sauvegardes ; le rôle Coolify ne gère que son installation initiale.
+- Ne touchez pas aux conteneurs applicatifs, à leurs bases PostgreSQL ou à
+  leurs volumes ; ne supprimez jamais une base ou un volume sans sauvegarde
+  vérifiée et accord explicite.
+- N’activez pas le blocage CrowdSec (`crowdsec_firewall_bouncer_enabled`,
+  `crowdsec_simulation: false`) sans demande explicite.
+- N’inventez pas de variable, chemin ou commande de DeployOps : vérifiez-les
+  dans son dépôt, au commit de `deployops_version`.
 - Préférez les modules Ansible natifs aux commandes shell. Toute commande
   `command`/`shell` doit être en lecture seule ou clairement idempotente,
   avec `changed_when` adapté.

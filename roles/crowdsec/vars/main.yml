@@ -1,0 +1,12 @@
+---
+# Dépôt officiel (packagecloud) : Debian 13 ne fournit que CrowdSec 1.4.6.
+# Le chemin « any/any » est celui de la documentation de CrowdSec.
+crowdsec_repo_url: https://packagecloud.io/crowdsec/crowdsec/any
+crowdsec_repo_key_url: https://packagecloud.io/crowdsec/crowdsec/gpgkey
+crowdsec_config_dir: /etc/crowdsec
+# Liste blanche par défaut du hub (10/8, 172.16/12, 192.168/16) : elle
+# masquerait toute attaque venue du LAN, seul réseau autorisé en SSH. Elle est
+# remplacée par une liste blanche ciblée, appliquée après détection.
+crowdsec_default_private_whitelist: crowdsecurity/whitelists
+# Réseaux Docker (dont le réseau edge de DeployOps) : jamais signalés.
+crowdsec_docker_cidr: 172.16.0.0/12

@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Journal d'accès de Traefik (DeployOps), lu par l'API Docker : pilote
+# json-file, format JSON de Traefik. Seul ce conteneur est acquis ; les autres
+# sources Docker sont discutées dans docs/crowdsec.md.
+source: docker
+container_name:
+  - deployops-traefik
+labels:
+  type: traefik

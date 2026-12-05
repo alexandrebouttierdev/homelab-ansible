@@ -2,10 +2,14 @@
 
 ## Périmètre
 
-Ansible gère SSH, AppArmor, UFW, Fail2ban, Docker, l'installation initiale
-de Coolify, MonoOps et Cloudflare Tunnel. Coolify reste
-responsable de PostgreSQL,
-des applications, des conteneurs applicatifs et des sauvegardes.
+Ansible gère SSH, AppArmor, UFW, Fail2ban, Docker et son filtre
+`DOCKER-USER`, l'installation et la mise à jour de DeployOps (version
+épinglée) et de sa sauvegarde planifiée, CrowdSec (détection), MonoOps et,
+s'il est activé, le cloudflared natif. DeployOps reste responsable des
+applications, de leurs conteneurs et de leurs bases. OPNsense (pare-feu,
+Suricata, Unbound) est configuré à la main.
+
+Vue d'ensemble des couches : [`security-architecture.md`](security-architecture.md).
 
 ## SSH
 
@@ -22,14 +26,18 @@ n’a pas été validée indépendamment.
 ## Pare-feu
 
 UFW doit rester la couche hôte. Les ports publiés par Docker peuvent
-contourner UFW ; `DOCKER-USER` limite les publications au réseau `admin_cidr`.
-Vérifier cette politique avec `docker ps`, `docker network inspect` et
-`iptables -S DOCKER-USER`.
+contourner UFW ; la chaîne `HOMELAB-DOCKER-USER` (unité
+`docker-user-filter.service`, rejouée à chaque démarrage de Docker) limite
+les publications à `admin_cidr`. Vérifier cette politique avec `docker ps`,
+`docker network inspect` et `iptables -S DOCKER-USER`.
 
-Ne pas publier PostgreSQL ou Redis sur Internet ou sur le LAN. Les interfaces
-Coolify et MonoOps sont accessibles uniquement depuis `admin_cidr`. Le script
-officiel Coolify s'exécute en root et modifie Docker ; le mode `--check` ne
-simule pas cette installation.
+Avant d'activer UFW, le rôle `firewall` vérifie que la session SSH
+d'Ansible provient de `admin_cidr` et s'arrête sinon.
+
+Ne pas publier PostgreSQL ou Redis sur Internet ou sur le LAN. Traefik et
+l'API DeployOps sont liés à `127.0.0.1` ; MonoOps est accessible uniquement
+depuis `admin_cidr`. Ne pas publier de port entrant pour remplacer
+Cloudflare Tunnel.
 
 ## Docker
 
@@ -38,7 +46,10 @@ simule pas cette installation.
 - considérer le groupe docker comme un accès pratiquement équivalent
   à root ;
 - limiter les journaux des conteneurs ;
-- conserver `live-restore` uniquement après validation avec Coolify.
+- conserver `live-restore` (validé avec DeployOps : les conteneurs
+  survivent à un redémarrage du démon) ;
+- le Worker DeployOps monte le socket Docker : le traiter comme un accès
+  root (comptes de la console DeployOps à réserver).
 
 ## AppArmor et Fail2ban
 
@@ -46,13 +57,26 @@ AppArmor doit rester actif sauf erreur démontrée. Les profils par défaut
 doivent être contrôlés en mode enforce ou complain avant toute hypothèse
 sur leur efficacité.
 
-Fail2ban est limité au journal SSH avec des seuils raisonnables. Le LAN
-d’administration doit être ajouté à `fail2ban_ignoreip`.
+Fail2ban est limité au journal SSH avec des seuils raisonnables (3 échecs
+en 10 minutes, bannissement d'une heure). L'adresse du poste
+d'administration peut être ajoutée à `fail2ban_ignoreip` ; sinon, débannir
+avec `sudo fail2ban-client set sshd unbanip <IP>`.
+
+## CrowdSec
+
+CrowdSec fonctionne en **détection seule** (`crowdsec_simulation: true`,
+aucun bouncer). Ne pas activer `crowdsec_firewall_bouncer_enabled` sans
+la validation décrite dans [`crowdsec.md`](crowdsec.md).
 
 ## Secrets
 
 Les secrets sont conservés dans `inventory/group_vars/all/vault.yml`,
-chiffre avec Ansible Vault et exclu de Git.
+chiffré avec Ansible Vault et exclu de Git : jetons Cloudflare (tunnel
+DeployOps et tunnel natif, toujours distincts), mots de passe PostgreSQL et
+Redis de DeployOps, clé de chiffrement DeployOps. Cette clé est
+irremplaçable : la conserver aussi hors du serveur et hors du Vault (gestionnaire
+de mots de passe). `scripts/static-checks.sh` refuse un dépôt qui en
+contiendrait une en clair.
 
 Ne jamais afficher les secrets dans les sorties, les journaux, les
 captures d’écran ou la documentation.

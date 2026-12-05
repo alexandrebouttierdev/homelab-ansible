@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# Sauvegarde de DeployOps par son script (deploy/backup.sh) : base PostgreSQL,
+# rapports de sécurité et projets Compose, sans la clé de chiffrement.
+[Unit]
+Description=Sauvegarde de DeployOps
+Documentation=file://{{ deployops_install_dir }}/backup.sh
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=DEPLOYOPS_BACKUP_KEEP={{ deployops_backup_keep }}
+ExecStart={{ deployops_install_dir }}/backup.sh backup {{ deployops_backup_dir }}
+Nice=10
+IOSchedulingClass=idle

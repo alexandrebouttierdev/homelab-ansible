@@ -180,56 +180,40 @@
     - docker_install | bool
     - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
 
-- name: Autoriser les connexions établies dans DOCKER-USER
-  ansible.builtin.iptables:
-    chain: DOCKER-USER
-    chain_management: true
-    state: present
-    ctstate:
-      - RELATED
-      - ESTABLISHED
-    jump: RETURN
+# Les ports publiés par Docker contournent UFW. La politique DOCKER-USER est
+# posée par une unité systemd liée à docker.service, pour être rétablie après
+# chaque redémarrage (les règles iptables ne sont pas persistantes).
+- name: Installer le script de filtrage DOCKER-USER
+  ansible.builtin.template:
+    src: docker-user-filter.j2
+    dest: /usr/local/sbin/docker-user-filter
+    owner: root
+    group: root
+    mode: "0755"
   when:
     - ufw_enabled | bool
     - docker_install | bool
-    - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
+  notify: Apply DOCKER-USER filter
 
-- name: Autoriser les connexions locales dans DOCKER-USER
-  ansible.builtin.iptables:
-    chain: DOCKER-USER
-    source: "127.0.0.1/32"
-    jump: RETURN
+- name: Installer l'unité systemd du filtrage DOCKER-USER
+  ansible.builtin.template:
+    src: docker-user-filter.service.j2
+    dest: /etc/systemd/system/docker-user-filter.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_user_filter_unit
   when:
     - ufw_enabled | bool
     - docker_install | bool
-    - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
+  notify: Apply DOCKER-USER filter
 
-- name: Autoriser le réseau d'administration dans DOCKER-USER
-  ansible.builtin.iptables:
-    chain: DOCKER-USER
-    source: "{{ admin_cidr }}"
-    jump: RETURN
-  when:
-    - ufw_enabled | bool
-    - docker_install | bool
-    - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
-
-- name: Autoriser les réseaux Docker internes dans DOCKER-USER
-  ansible.builtin.iptables:
-    chain: DOCKER-USER
-    source: "{{ item }}"
-    jump: RETURN
-  loop:
-    - "172.16.0.0/12"
-  when:
-    - ufw_enabled | bool
-    - docker_install | bool
-    - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
-
-- name: Bloquer les autres connexions entrantes vers Docker
-  ansible.builtin.iptables:
-    chain: DOCKER-USER
-    jump: DROP
+- name: Activer et démarrer le filtrage DOCKER-USER
+  ansible.builtin.systemd_service:
+    name: docker-user-filter.service
+    enabled: true
+    state: started
+    daemon_reload: true
   when:
     - ufw_enabled | bool
     - docker_install | bool

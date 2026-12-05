@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Rétablit le filtrage DOCKER-USER à chaque démarrage ou redémarrage de
+# Docker : les règles iptables ne survivent pas à un redémarrage du serveur.
+# Pas d'ExecStop : arrêter l'unité ne retire pas le filtrage (voir
+# « docker-user-filter remove » dans docs/docker.md).
+[Unit]
+Description=Filtrage des ports publiés par Docker (chaîne DOCKER-USER)
+Documentation=file:///usr/local/sbin/docker-user-filter
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/docker-user-filter apply
+
+[Install]
+WantedBy=docker.service

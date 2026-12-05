@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# SSH : Debian 13 minimale n'a pas de /var/log/auth.log, les connexions sont
+# lues dans le journal de l'unité ssh.service (sshd et sshd-session).
+source: journalctl
+journalctl_filter:
+  - "_SYSTEMD_UNIT=ssh.service"
+labels:
+  type: syslog
