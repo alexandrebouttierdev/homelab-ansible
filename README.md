@@ -245,6 +245,7 @@ Pour lancer les mêmes contrôles localement :
 | [Sauvegarde et restauration](docs/backup-restore.md) | Avant réinstallation, DeployOps, données applicatives, secrets |
 | [Tests](docs/security-testing.md) | Banc VirtualBox et tests de détection non agressifs |
 | [Audit de migration](docs/audit-migration-debian13.md) | Audit et plan de la migration Debian 13 / DeployOps / CrowdSec |
+| [Audit de sécurité](docs/audit-securite-2026-12.md) | Constats classés, vérifications à faire sur le serveur, plan de correction (déc. 2026) |
 | [Maintenance](docs/MAINTENANCE.md) | Mises à jour, commandes et idempotence |
 | [Exploitation](docs/OPERATIONS.md) | Vérifications système et services |
 | [Récupération](docs/RECOVERY.md) | SSH, firewall, Docker et incidents |
