@@ -1,13 +1,7 @@
 ---
-- name: Vérifier que le token Cloudflare est défini si le tunnel est activé
-  ansible.builtin.assert:
-    that:
-      - cloudflared_tunnel_token | length > 20
-      - "'REMPLACER' not in cloudflared_tunnel_token"
-    fail_msg: >-
-      Définir cloudflared_tunnel_token dans inventory/group_vars/all/vault.yml
-      (Ansible Vault), puis activer cloudflared_enabled.
-  when: cloudflared_enabled | bool
+# Aussi lancé par le préflight (voir le rôle deployops).
+- name: Vérifier le token du tunnel natif
+  ansible.builtin.import_tasks: validate.yml
 
 - name: Installer les prérequis cloudflared
   ansible.builtin.apt:
@@ -17,12 +11,6 @@
       # Requis par deb822_repository (absent d'une Debian 13 minimale).
       - python3-debian
     state: present
-  when: cloudflared_enabled | bool
-
-- name: Retirer l'ancien fichier sources.list cloudflared (migration deb822)
-  ansible.builtin.file:
-    path: /etc/apt/sources.list.d/cloudflared.list
-    state: absent
   when: cloudflared_enabled | bool
 
 - name: Ajouter le dépôt officiel Cloudflare
@@ -74,12 +62,6 @@
   when: cloudflared_enabled | bool
   no_log: true
   notify: Restart cloudflared
-
-- name: Retirer l'ancien fichier d'environnement s'il existe
-  ansible.builtin.file:
-    path: /etc/cloudflared/tunnel.env
-    state: absent
-  when: cloudflared_enabled | bool
 
 - name: Installer l'unité systemd cloudflared-homelab
   ansible.builtin.template:

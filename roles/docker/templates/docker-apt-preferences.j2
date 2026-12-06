@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+# Paquets Docker retenus sur leur version majeure installée : unattended-upgrades
+# applique les correctifs, jamais un changement de version majeure.
+# Priorité 990 (< 1000) : APT ne revient jamais à une version antérieure.
+# Changer de version majeure : docs/docker.md, section 8.
+{% for result in docker_pinned_packages %}
+
+Package: {{ result.item }}
+Pin: version {{ result.stdout[3:] | trim | regex_search('^([0-9]+:)?[0-9]+') }}.*
+Pin-Priority: 990
+{% endfor %}

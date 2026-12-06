@@ -1,0 +1,36 @@
+---
+- name: Vérifier les paramètres de DeployOps
+  ansible.builtin.assert:
+    that:
+      - docker_install | bool
+      - deployops_version is match('^[0-9a-f]{40}$')
+      - deployops_public_url is match('^https://[^/]+$')
+      - "'example.com' not in deployops_public_url"
+    fail_msg: >-
+      DeployOps exige Docker, un commit exact dans deployops_version et une
+      URL publique https://nom (sans chemin) dans deployops_public_url
+      (inventory/group_vars/all/main.yml).
+
+- name: Vérifier les secrets de DeployOps dans vault.yml (voir docs/deployops.md)
+  ansible.builtin.assert:
+    that:
+      - deployops_postgres_password is defined
+      - deployops_postgres_password | length >= 16
+      - deployops_redis_password is defined
+      - deployops_redis_password | length >= 16
+      - "'REMPLACER' not in (deployops_postgres_password ~ deployops_redis_password)"
+      - deployops_encryption_key is defined
+      - deployops_encryption_key is match('^[A-Za-z0-9+/_-]{43}=?$')
+      - deployops_cloudflare_tunnel_token is defined
+      - deployops_cloudflare_tunnel_token | length > 20
+      - "'REMPLACER' not in deployops_cloudflare_tunnel_token"
+      - >-
+        not (cloudflared_enabled | bool) or
+        deployops_cloudflare_tunnel_token != cloudflared_tunnel_token
+    fail_msg: >-
+      Définir dans inventory/group_vars/all/vault.yml : deployops_postgres_password,
+      deployops_redis_password (16 caractères au moins),
+      deployops_encryption_key (openssl rand -base64 32, ou la clé d'origine
+      pour une restauration) et deployops_cloudflare_tunnel_token, distinct
+      du tunnel natif. Voir docs/deployops.md.
+  no_log: true

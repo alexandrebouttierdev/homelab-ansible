@@ -44,9 +44,13 @@ Docker publie ses ports par DNAT puis la chaîne `FORWARD` : UFW (chaîne
 chaîne dédiée `HOMELAB-DOCKER-USER`, appelée en tête de `DOCKER-USER` :
 
 1. connexions établies : acceptées (retour) ;
-2. sources `127.0.0.1`, `admin_cidr` et réseaux Docker `172.16.0.0/12` :
-   acceptées ;
-3. tout le reste : rejeté.
+2. sources `127.0.0.1` et `admin_cidr` : acceptées ;
+3. connexions des conteneurs vers le LAN (`10.0.0.0/8`, `192.168.0.0/16`) :
+   refusées et journalisées, sauf DNS et `docker_lan_egress_allowed_cidrs`
+   (limite le mouvement latéral d’un conteneur compromis) ;
+4. autre trafic des réseaux Docker `172.16.0.0/12` (Internet, conteneurs) :
+   accepté ;
+5. tout le reste : rejeté.
 
 La chaîne `DOCKER-USER` elle-même n’est jamais vidée : seul le saut vers
 la chaîne dédiée est ajouté. Détails et retour arrière : [`docker.md`](docker.md).

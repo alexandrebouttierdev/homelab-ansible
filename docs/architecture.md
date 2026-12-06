@@ -139,8 +139,8 @@ Une Debian 13 minimale doit d’abord avoir le réseau, SSH, un compte `alex`
 joignable par clé et un mot de passe root : ces étapes manuelles sont
 décrites dans [`installation-debian13.md`](installation-debian13.md).
 `scripts/first-run.sh` lance ensuite `playbooks/bootstrap.yml` (installe
-`python3` et `sudo` via `su`), réinitialise la connexion SSH, puis le
-préflight.
+`python3` et `sudo` via `su`), réinitialise la connexion SSH, puis
+`playbooks/site.yml` (préflight, rôles, vérifications).
 
 ## 8. Supervision : MonoOps
 

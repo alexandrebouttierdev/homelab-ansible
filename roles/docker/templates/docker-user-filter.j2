@@ -2,9 +2,14 @@
 # {{ ansible_managed }}
 # Filtre les ports publiés par Docker (chaîne DOCKER-USER) : seuls les
 # connexions établies, la boucle locale, le réseau d'administration et les
-# réseaux Docker internes passent. Les règles vivent dans une chaîne dédiée,
-# remplacée atomiquement (iptables-restore --noflush) : DOCKER-USER, partagée
-# avec Docker, n'est jamais vidée ; seul un saut vers la chaîne y est inséré.
+# réseaux Docker internes passent.
+# Les conteneurs n'ouvrent aucune connexion vers le LAN (10.0.0.0/8,
+# 192.168.0.0/16), sauf DNS (les conteneurs du réseau par défaut, comme les
+# scanners de DeployOps, interrogent directement le résolveur du LAN) et
+# docker_lan_egress_allowed_cidrs. Refus journalisés : « HOMELAB-DOCKER-LAN ».
+# Les règles vivent dans une chaîne dédiée, remplacée atomiquement
+# (iptables-restore --noflush) : DOCKER-USER, partagée avec Docker, n'est
+# jamais vidée ; seul un saut vers la chaîne y est inséré.
 # Lancé par docker-user-filter.service après chaque démarrage de Docker.
 #   docker-user-filter apply    (défaut) pose ou met à jour le filtrage
 #   docker-user-filter remove   retire le saut (retour arrière manuel)
@@ -20,6 +25,15 @@ case "${1:-apply}" in
 -A ${CHAIN} -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
 -A ${CHAIN} -s 127.0.0.1/32 -j RETURN
 -A ${CHAIN} -s {{ admin_cidr }} -j RETURN
+{% for cidr in docker_lan_egress_allowed_cidrs %}
+-A ${CHAIN} -s 172.16.0.0/12 -d {{ cidr }} -j RETURN
+{% endfor %}
+{% for lan in ['10.0.0.0/8', '192.168.0.0/16'] %}
+-A ${CHAIN} -s 172.16.0.0/12 -d {{ lan }} -p udp -m udp --dport 53 -j RETURN
+-A ${CHAIN} -s 172.16.0.0/12 -d {{ lan }} -p tcp -m tcp --dport 53 -j RETURN
+-A ${CHAIN} -s 172.16.0.0/12 -d {{ lan }} -m limit --limit 6/min --limit-burst 10 -j LOG --log-prefix "HOMELAB-DOCKER-LAN "
+-A ${CHAIN} -s 172.16.0.0/12 -d {{ lan }} -j REJECT --reject-with icmp-admin-prohibited
+{% endfor %}
 -A ${CHAIN} -s 172.16.0.0/12 -j RETURN
 -A ${CHAIN} -j DROP
 COMMIT

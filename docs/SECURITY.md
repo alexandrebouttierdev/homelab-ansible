@@ -28,8 +28,9 @@ n’a pas été validée indépendamment.
 UFW doit rester la couche hôte. Les ports publiés par Docker peuvent
 contourner UFW ; la chaîne `HOMELAB-DOCKER-USER` (unité
 `docker-user-filter.service`, rejouée à chaque démarrage de Docker) limite
-les publications à `admin_cidr`. Vérifier cette politique avec `docker ps`,
-`docker network inspect` et `iptables -S DOCKER-USER`.
+les publications à `admin_cidr` et refuse les connexions des conteneurs vers
+le LAN, DNS excepté. Vérifier cette politique avec `docker ps`,
+`docker network inspect` et `iptables -S HOMELAB-DOCKER-USER`.
 
 Avant d'activer UFW, le rôle `firewall` vérifie que la session SSH
 d'Ansible provient de `admin_cidr` et s'arrête sinon.
@@ -90,9 +91,11 @@ Ansible demande le mot de passe au lancement avec `--ask-become-pass`.
 Au premier provisionnement, `scripts/first-run.sh` lance
 `playbooks/bootstrap.yml`, qui se connecte comme `alex`, utilise temporairement
 `su` avec le mot de passe root saisi à l’exécution, installe `sudo` et ajoute
-`alex` au groupe correspondant. Le script réinitialise la connexion SSH avant
-de lancer le préflight, qui demande le mot de passe sudo d’`alex`. Une session
-SSH initiale et le mot de passe root restent nécessaires.
+`alex` au groupe correspondant. Le script réinitialise la connexion SSH puis
+lance `playbooks/site.yml`, qui demande le mot de passe sudo d’`alex`. Le
+mot de passe du Vault, saisi une fois, passe aux deux playbooks par une
+variable d’environnement (`scripts/vault-password-env.sh`), jamais par un
+fichier. Une session SSH initiale et le mot de passe root restent nécessaires.
 
 ## MonoOps
 

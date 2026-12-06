@@ -32,9 +32,9 @@ distinct.
 | # | Contrôle | Commande / méthode | Attendu |
 | --- | --- | --- | --- |
 | 1 | Contrôles statiques | `./scripts/static-checks.sh` | OK |
-| 2 | Bootstrap d’une Debian minimale | `./scripts/first-run.sh` | `python3`, `sudo` installés ; préflight OK |
-| 3 | Prévisualisation sur hôte neuf | `site.yml --check` | aucun échec |
-| 4 | Provisionnement réel | `site.yml` | aucun échec, rôle `verify` validé |
+| 2 | Premier provisionnement d’une Debian minimale | `./scripts/first-run.sh -i <copie>/hosts.yml` | une saisie du Vault ; `python3`, `sudo` installés ; aucun échec, rôle `verify` validé |
+| 3 | Arrêt avant modification | `first-run.sh` avec `deployops_public_url` d’exemple ou un secret `REMPLACER` | arrêt au préflight, aucun rôle appliqué |
+| 4 | Relance après un arrêt | `first-run.sh` à nouveau | reprise sans erreur |
 | 5 | Idempotence | second `site.yml` | `changed=0` |
 | 6 | Prévisualisation sur hôte provisionné | `site.yml --check` | `changed=0` |
 | 7 | SSH par clé après durcissement | nouvelle session `ssh -o PasswordAuthentication=no` | connexion ; mot de passe refusé |
@@ -46,6 +46,8 @@ distinct.
 | 13 | CrowdSec : HTTP derrière tunnel | requête de test (2.2) | alerte `http-generic-test` sur l’IP de `Cf-Connecting-Ip`, aucune décision |
 | 14 | `DOCKER-USER` après redémarrage de Docker | `systemctl restart docker` | saut vers `HOMELAB-DOCKER-USER` présent |
 | 15 | Redémarrage complet | `reboot` puis `verify.yml` | SSH, Docker, filtre, DeployOps, MonoOps, CrowdSec, Fail2ban actifs |
+| 16 | Conteneurs vers le LAN | `sudo docker run --rm busybox:1.37 sh -c 'nslookup deb.debian.org && wget -q -T5 -O /dev/null http://deb.debian.org && echo INTERNET_OK; wget -q -T5 -O /dev/null http://<IP OPNsense> \|\| echo LAN_REFUSE'` | `INTERNET_OK` puis `LAN_REFUSE` ; ligne `HOMELAB-DOCKER-LAN` dans `journalctl -k` ; scan Grype/Trivy de DeployOps toujours fonctionnel |
+| 17 | Mises à jour automatiques des dépôts tiers | `sudo unattended-upgrade --dry-run --debug 2>&1 \| grep -E 'Allowed origins\|will be upgraded'` ; `apt-cache policy docker-ce` | `site=download.docker.com` dans les origines ; candidat Docker dans la version majeure installée (priorité 990) |
 
 ## 2. Tests de détection CrowdSec sans risque
 
@@ -110,6 +112,8 @@ appliqués à une copie du dépôt et non versionnés :
   pas d’un espace de noms réseau de conteneur (parseur UFW testé par
   `cscli explain`).
 
-Résultats : contrôles 1 à 15 passés, avec ces adaptations. Ils doivent être
+Résultats : contrôles 1 à 15 passés, avec ces adaptations (contrôles 2 à 4
+sous leur forme d’alors : `first-run.sh` limité au bootstrap et au préflight,
+puis `site.yml`). Ils doivent être
 rejoués sur VirtualBox (AppArmor, swap, overlayfs, journaux UFW réels), puis
 sur le Dell.

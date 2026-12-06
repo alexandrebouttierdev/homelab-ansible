@@ -113,37 +113,46 @@ ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@IP_DU_SERVEUR
 ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@IP_DU_SERVEUR
 ```
 
-### 4. Bootstrap initial et préflight automatiques
+Adapter aussi `inventory/group_vars/all/main.yml` (au moins `admin_cidr` et
+`deployops_public_url`) et créer le Vault
+([Secrets et configuration](#-secrets-et-configuration)) : le préflight
+refuse de continuer tant qu’une valeur d’exemple reste.
 
-Sur une Debian fraîche, Ansible installe `sudo` et ajoute `alex` au groupe
-administrateur, réinitialise la connexion SSH, puis lance le préflight.
-Lancer le script depuis le dépôt :
+### 4. Premier provisionnement : une commande
 
 ```bash
 ./scripts/first-run.sh
 ```
 
-Le script demande d’abord le mot de passe root pour le bootstrap, puis le mot
-de passe Linux d’`alex` pour le préflight (et le mot de passe du Vault s’il
-est déjà chiffré). Ces mots de passe sont demandés à
-l’exécution et ne sont pas stockés dans le dépôt. La nouvelle connexion SSH
-est ouverte automatiquement entre les deux étapes.
+Le script demande le mot de passe du Vault une seule fois, puis enchaîne :
+
+1. `playbooks/bootstrap.yml` (`BECOME password` : mot de passe **root**) :
+   installe `python3` et `sudo`, ajoute `alex` au groupe `sudo` et
+   réinitialise la connexion SSH ;
+2. `playbooks/site.yml` (`BECOME password` : mot de passe sudo d’**alex**) :
+   préflight, qui s’arrête avant toute modification si l’inventaire ou le
+   Vault est incomplet, puis tous les rôles et le rôle `verify`.
+
+Les mots de passe ne sont ni stockés ni écrits sur disque. Après un arrêt,
+corriger puis relancer le script. Le premier build de DeployOps prend
+plusieurs minutes. Les options passées au script sont transmises aux deux
+playbooks (par exemple `-i` vers un inventaire de test).
 
 > Ansible ne peut pas installer Debian, activer SSH ou créer le premier accès
 > réseau : la cible doit déjà être joignable par SSH.
 
-### 5. Préflight et déploiement
+### 5. Exécutions suivantes
 
 ```bash
 ansible homelab -m ping
 
-# Prévisualiser les changements
+# Prévisualiser une modification
 ansible-playbook playbooks/site.yml --check --diff --ask-become-pass --ask-vault-pass
 
 # Appliquer la configuration
 ansible-playbook playbooks/site.yml --ask-become-pass --ask-vault-pass
 
-# Vérifier les services après déploiement
+# Vérifier les services
 ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass
 ```
 
@@ -245,6 +254,7 @@ Pour lancer les mêmes contrôles localement :
 | [Sauvegarde et restauration](docs/backup-restore.md) | Avant réinstallation, DeployOps, données applicatives, secrets |
 | [Tests](docs/security-testing.md) | Banc VirtualBox et tests de détection non agressifs |
 | [Audit de migration](docs/audit-migration-debian13.md) | Audit et plan de la migration Debian 13 / DeployOps / CrowdSec |
+| [Audit de sécurité](docs/audit-securite-2026-12.md) | Constats classés, vérifications à faire sur le serveur, plan de correction (déc. 2026) |
 | [Maintenance](docs/MAINTENANCE.md) | Mises à jour, commandes et idempotence |
 | [Exploitation](docs/OPERATIONS.md) | Vérifications système et services |
 | [Récupération](docs/RECOVERY.md) | SSH, firewall, Docker et incidents |

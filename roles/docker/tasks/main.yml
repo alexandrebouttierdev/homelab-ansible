@@ -28,12 +28,6 @@
     docker_apt_arch: "{{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}"
   when: docker_install | bool
 
-- name: Retirer l'ancien fichier sources.list Docker (migration deb822)
-  ansible.builtin.file:
-    path: /etc/apt/sources.list.d/docker.list
-    state: absent
-  when: docker_install | bool
-
 - name: Créer le répertoire des clés APT
   ansible.builtin.file:
     path: /etc/apt/keyrings
@@ -104,16 +98,15 @@
 
 - name: Installer Docker Engine, Buildx et Compose
   ansible.builtin.apt:
-    name:
-      - docker-ce
-      - docker-ce-cli
-      - containerd.io
-      - docker-buildx-plugin
-      - docker-compose-plugin
+    name: "{{ docker_packages }}"
     state: present
   when:
     - docker_install | bool
     - not ansible_check_mode or 'docker-ce' in ansible_facts.packages
+
+- name: Retenir les paquets Docker sur leur version majeure installée
+  ansible.builtin.import_tasks: apt-pin.yml
+  when: docker_install | bool
 
 - name: Créer le répertoire /etc/docker
   ansible.builtin.file:

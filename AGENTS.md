@@ -68,6 +68,7 @@ utilisé et ne doit pas être réinstallé à côté de DeployOps.
 - Pour une modification de privilèges, SSH, firewall ou Docker, ajoutez
   les validations ciblées nécessaires. Le mode `--check` n’est pas une
   preuve suffisante du bon fonctionnement sur l’hôte.
-- Le premier provisionnement s'exécute avec `scripts/first-run.sh` : le
-  bootstrap demande le mot de passe root, réinitialise la connexion SSH, puis
-  le préflight demande le mot de passe sudo de `alex`.
+- Le premier provisionnement s'exécute en une commande avec
+  `scripts/first-run.sh` : mot de passe du Vault (une fois), bootstrap avec le
+  mot de passe root, puis `site.yml` (préflight, rôles, `verify`) avec le mot
+  de passe sudo de `alex`.
