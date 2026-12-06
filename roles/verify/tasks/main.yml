@@ -84,6 +84,52 @@
     - not ansible_check_mode
     - docker_install | bool
 
+- name: Lire le filtre du homelab
+  ansible.builtin.command:
+    cmd: iptables -S HOMELAB-DOCKER-USER
+  register: verify_homelab_docker_user
+  changed_when: false
+  check_mode: false
+  when:
+    - not ansible_check_mode
+    - docker_install | bool
+    - docker_block_lan_egress | bool
+
+- name: Exiger le refus des connexions des conteneurs vers le LAN
+  ansible.builtin.assert:
+    that:
+      - >-
+        '-A HOMELAB-DOCKER-USER -s 172.16.0.0/12 -d ' ~ item
+        ~ ' -j REJECT --reject-with icmp-admin-prohibited'
+        in verify_homelab_docker_user.stdout_lines
+    fail_msg: >-
+      Les conteneurs peuvent joindre {{ item }} : relancer
+      playbooks/docker.yml (docker-user-filter.service). Voir docs/docker.md.
+  loop:
+    - 10.0.0.0/8
+    - 192.168.0.0/16
+  when:
+    - not ansible_check_mode
+    - docker_install | bool
+    - docker_block_lan_egress | bool
+
+- name: Lire l'épinglage des paquets Docker
+  ansible.builtin.stat:
+    path: /etc/apt/preferences.d/homelab-docker
+  register: verify_docker_apt_pin
+  when: docker_install | bool
+
+- name: Exiger l'épinglage des paquets Docker sur leur version majeure
+  ansible.builtin.assert:
+    that:
+      - verify_docker_apt_pin.stat.exists
+    fail_msg: >-
+      /etc/apt/preferences.d/homelab-docker absent : unattended-upgrades
+      pourrait changer de version majeure de Docker. Relancer playbooks/docker.yml.
+  when:
+    - not ansible_check_mode
+    - docker_install | bool
+
 - name: Lister les services DeployOps en cours d'exécution
   ansible.builtin.command:
     argv: [docker, compose, --project-directory, /opt/deployops, ps, --status, running, --services]

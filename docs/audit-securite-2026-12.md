@@ -38,6 +38,10 @@ Les risques restants tiennent surtout à **ce qui est exposé et à qui** :
 
 Aucun secret en clair n'a été trouvé dans le dépôt.
 
+Suivi : S5 (point 4) et S6 sont corrigés dans le dépôt depuis le
+6 décembre 2026, pas encore déployés sur le serveur (détail dans leurs
+sections).
+
 | Sévérité | Nombre | Constats |
 | --- | --- | --- |
 | Élevée | 2 | S1, S2 (à vérifier) |
@@ -181,15 +185,22 @@ votre accord.
   ouvertes tant qu'un `apt full-upgrade` manuel n'est pas fait. DeployOps
   construit et exécute du code tiers (dépendances npm/Go) : c'est le
   scénario visé.
-- **Correction** : ajouter les origines Docker (et CrowdSec) à
-  `Unattended-Upgrade::Origins-Pattern` par un fichier
-  `/etc/apt/apt.conf.d/51homelab-unattended` géré par le rôle `base`, après
-  relevé des champs `Origin`/`Label` réels (`apt-cache policy docker-ce`).
-  Effet : redémarrage de `dockerd` la nuit ; `live-restore` garde les
-  conteneurs, `docker-user-filter.service` (`PartOf=docker.service`) rejoue
-  le filtre. À valider sur le banc VirtualBox avant le Dell. Sinon, à
-  défaut : corriger `docs/MAINTENANCE.md` et fixer une routine
-  hebdomadaire.
+- **Statut : corrigé dans le dépôt le 6 décembre 2026, pas encore déployé.**
+  - Rôle `base` : `/etc/apt/apt.conf.d/51homelab-unattended-upgrades`
+    ajoute les dépôts par leur hôte (`site=download.docker.com`,
+    `site=packagecloud.io`, `site=pkg.cloudflare.com` ; variable
+    `unattended_upgrades_third_party_sites`), sans modifier le fichier
+    Debian.
+  - Rôle `docker` : `/etc/apt/preferences.d/homelab-docker` retient chaque
+    paquet Docker sur sa version majeure installée (priorité 990, jamais de
+    retour en arrière) : correctifs automatiques, version majeure manuelle.
+  - Testé hors serveur avec `unattended-upgrade --dry-run` : sans le
+    fichier, aucun paquet Docker n'est retenu ; avec, les cinq le sont ; un
+    faux dépôt contenant une version majeure supérieure n'est pas choisi.
+  - Effet sur le serveur : redémarrage de `dockerd` ou `containerd` lors
+    d'une mise à jour (matin) ; `live-restore` garde les conteneurs,
+    `docker-user-filter.service` rejoue le filtre. Procédure et retour
+    arrière : `docs/docker.md` §8, `docs/RECOVERY.md`.
 
 ### S6 — Les conteneurs peuvent joindre tout le LAN · MOYENNE
 
@@ -200,17 +211,25 @@ votre accord.
 - **Risque** : une application ou un build compromis (dépendance
   malveillante) peut atteindre l'interface d'OPNsense, la Livebox, le poste
   d'administration, puis s'y attaquer.
-- **Correction** (à tester sur le banc, effet sur les applications) : dans
-  `HOMELAB-DOCKER-USER`, avant le `RETURN` des réseaux Docker, rejeter les
-  destinations privées du LAN, sauf exceptions nécessaires :
-  ```text
-  -A HOMELAB-DOCKER-USER -s 172.16.0.0/12 -d 192.168.0.0/16 -j DROP
-  -A HOMELAB-DOCKER-USER -s 172.16.0.0/12 -d 10.0.0.0/8 -j DROP
-  ```
-  Le DNS des conteneurs passe par le résolveur de Docker sur l'hôte (non
-  concerné par `FORWARD`). À vérifier : notifications DeployOps vers un
-  service du LAN (Gotify…), qui demanderaient une exception. Retour
-  arrière : `docker-user-filter remove` ou version précédente du script.
+- **Statut : corrigé dans le dépôt le 6 décembre 2026, pas encore déployé.**
+  `HOMELAB-DOCKER-USER` refuse (`REJECT`, journalisé `HOMELAB-DOCKER-LAN`)
+  les nouvelles connexions des conteneurs vers `10.0.0.0/8` et
+  `192.168.0.0/16`, avant le `RETURN` des réseaux Docker.
+  - Exceptions : DNS (port 53) et `docker_lan_egress_allowed_cidrs` (vide
+    par défaut ; à remplir pour un Gotify, un NAS ou un Git local).
+  - Correction de la première version de ce constat : le DNS **doit** rester
+    ouvert. Les conteneurs du réseau par défaut, dont les scanners
+    Grype/Trivy de DeployOps (`docker run` sans `--network`,
+    `internal/infrastructure/scanner/runner.go` amont), interrogent
+    directement le résolveur du LAN.
+  - Testé hors serveur (espaces de noms réseau, `iptables-nft`) : Internet et
+    DNS passent, HTTP vers le LAN est refusé immédiatement, le poste
+    d'administration joint toujours un port publié, le chargement est
+    idempotent et `docker_block_lan_egress: false` rétablit l'ancienne
+    chaîne.
+  - Contrôle : rôle `verify`. Retour arrière : `docker_block_lan_egress:
+    false` puis `playbooks/docker.yml`, ou `docker-user-filter remove` en
+    urgence (`docs/docker.md` §6, `docs/RECOVERY.md`).
 
 ### S7 — Sauvegardes sur le même disque, hors site non automatisé · MOYENNE
 
@@ -397,9 +416,9 @@ banc VirtualBox (`docs/security-testing.md`).
 | 2 | Cloudflare Access sur la console DeployOps | S1 | Cloudflare + docs | aucune |
 | 3 | Corriger l'adressage (inventaire ou réseau) | S2 | `hosts.yml`, `main.yml`, docs | SSH si l'adresse change : console physique |
 | 4 | MonoOps en `127.0.0.1` + tunnel SSH ; `admin_cidr` restreint au poste | S4, S3 | rôles `monoops`, `firewall`, docs | SSH (garde UFW, session de secours) |
-| 5 | Mises à jour automatiques des dépôts tiers | S5 | rôle `base`, `MAINTENANCE.md` | redémarrage nocturne de `dockerd` |
+| 5 | Mises à jour automatiques des dépôts tiers — **fait dans le dépôt** | S5 | rôles `base`, `docker`, `verify`, docs | redémarrage matinal de `dockerd` |
 | 6 | Sauvegarde hors site + dumps applicatifs + test de restauration | S7 | MonoOps, docs | aucune |
-| 7 | Isolation conteneurs → LAN | S6 | `docker-user-filter.j2`, `docs/docker.md` | applications qui joignent le LAN |
+| 7 | Isolation conteneurs → LAN — **fait dans le dépôt** | S6 | `docker-user-filter.j2`, rôle `verify`, docs | applications qui joignent le LAN (exceptions : `docker_lan_egress_allowed_cidrs`) |
 | 8 | Durcissements faibles (sysctl, SSH, `pam_wheel`, clés APT, CI, commentaires) | S9-S15 | rôles concernés | SSH pour S11 : session de secours |
 
 Après chaque modification : `./scripts/static-checks.sh`, `--check --diff`,

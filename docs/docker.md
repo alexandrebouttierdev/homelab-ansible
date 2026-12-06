@@ -78,15 +78,48 @@ filtre pas. Le rôle installe :
   `DOCKER-USER` vide à son démarrage ; les anciennes règles posées par
   `ansible.builtin.iptables` étaient donc perdues au premier reboot.
 
-Contenu de la chaîne : connexions établies, `127.0.0.1`, `admin_cidr` et
-`172.16.0.0/12` (réseaux Docker, trafic sortant des conteneurs) acceptés ;
-le reste rejeté.
+Contenu de la chaîne, dans l’ordre :
+
+1. connexions établies (dont les réponses des conteneurs) : acceptées ;
+2. sources `127.0.0.1` et `admin_cidr` : acceptées ;
+3. **conteneurs vers le LAN** (`docker_block_lan_egress: true`) : les
+   destinations de `docker_lan_egress_allowed_cidrs` sont acceptées, puis le
+   DNS (port 53, UDP et TCP) vers `10.0.0.0/8` et `192.168.0.0/16`, puis
+   toute autre connexion vers ces réseaux est **refusée**
+   (`icmp-admin-prohibited`, l’application échoue tout de suite) et
+   journalisée (`HOMELAB-DOCKER-LAN`, 6 lignes par minute au plus) ;
+4. autre trafic des conteneurs (`172.16.0.0/12` : Internet, autres
+   conteneurs) : accepté ;
+5. tout le reste : rejeté.
+
+Le point 3 empêche une application ou un build compromis (dépendance
+malveillante, BuildKit sans seccomp ni AppArmor) d’attaquer OPNsense, la
+box ou le poste d’administration. Il ne touche ni Internet, ni le trafic
+entre conteneurs, ni l’accès du poste d’administration à un port publié
+(les réponses sont des connexions établies), ni le trafic vers l’hôte
+lui-même (chaîne `INPUT`, filtrée par UFW). Le DNS reste ouvert parce que les
+conteneurs du réseau par défaut, comme les scanners Grype/Trivy de DeployOps,
+interrogent directement le résolveur du LAN (les réseaux Compose passent par
+le résolveur intégré de Docker, sur l’hôte).
+
+Un conteneur doit joindre un service du LAN (Gotify, NAS, Git local) :
+ajouter sa destination à `docker_lan_egress_allowed_cidrs`
+(`inventory/group_vars/all/main.yml`), puis relancer `playbooks/docker.yml`.
+Repérer les refus :
+
+```bash
+sudo journalctl -k --grep HOMELAB-DOCKER-LAN --since today
+```
 
 ```bash
 sudo iptables -S DOCKER-USER          # « -A DOCKER-USER -j HOMELAB-DOCKER-USER »
 sudo iptables -S HOMELAB-DOCKER-USER
+sudo iptables -L HOMELAB-DOCKER-USER -v -n   # compteurs des refus vers le LAN
 sudo systemctl status docker-user-filter.service
 ```
+
+Retour arrière du seul point 3 : `docker_block_lan_egress: false`, puis
+`playbooks/docker.yml` (la chaîne est remplacée atomiquement).
 
 Retour arrière (laisse Docker sans filtre complémentaire) :
 
@@ -110,7 +143,42 @@ sudo systemctl disable --now docker-user-filter.service
 
 ## 8. Mise à jour de Docker
 
-`apt upgrade` met Docker à jour comme tout paquet. Avec `live-restore`, le
-redémarrage du démon ne coupe pas les conteneurs ; vérifier ensuite
-`docker-user-filter.service` (relancé automatiquement) et
-`sudo docker compose --project-directory /opt/deployops ps`.
+**Correctifs : automatiques.** Le rôle `base` ajoute `download.docker.com`
+aux origines d’`unattended-upgrades`
+(`/etc/apt/apt.conf.d/51homelab-unattended-upgrades`, variable
+`unattended_upgrades_third_party_sites`) : `docker-ce`, `containerd.io`
+(qui fournit `runc`), Compose et Buildx reçoivent leurs correctifs chaque
+matin avec ceux de Debian (minuteur `apt-daily-upgrade.timer`).
+
+Effet d’une mise à jour : le paquet redémarre `docker.service` (ou
+`containerd.service`). Avec `live-restore`, les conteneurs continuent de
+tourner ; `docker-user-filter.service` (`PartOf=docker.service`) rejoue le
+filtre. Un build ou un déploiement DeployOps en cours au même moment échoue
+et se relance depuis la console.
+
+**Version majeure : manuelle.** Le rôle `docker` écrit
+`/etc/apt/preferences.d/homelab-docker`, qui retient chaque paquet sur sa
+version majeure installée (`Pin: version 5:29.*`, priorité 990 : jamais de
+retour en arrière). Une version majeure peut casser une intégration
+(API Docker, Compose) : elle se décide après lecture des notes de version,
+sur le banc de test d’abord.
+
+```bash
+apt-cache policy docker-ce containerd.io      # candidat dans la version majeure épinglée
+cat /var/log/unattended-upgrades/unattended-upgrades.log
+```
+
+Changer de version majeure :
+
+```bash
+sudo rm /etc/apt/preferences.d/homelab-docker
+sudo apt update
+sudo apt install --only-upgrade docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+ansible-playbook playbooks/docker.yml --ask-become-pass   # épingle la nouvelle version
+ansible-playbook playbooks/verify.yml --ask-become-pass
+```
+
+Retour arrière des mises à jour automatiques de Docker : retirer
+`download.docker.com` de `unattended_upgrades_third_party_sites`, puis
+relancer `playbooks/site.yml --tags base`.

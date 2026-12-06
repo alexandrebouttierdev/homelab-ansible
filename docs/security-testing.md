@@ -46,6 +46,8 @@ distinct.
 | 13 | CrowdSec : HTTP derrière tunnel | requête de test (2.2) | alerte `http-generic-test` sur l’IP de `Cf-Connecting-Ip`, aucune décision |
 | 14 | `DOCKER-USER` après redémarrage de Docker | `systemctl restart docker` | saut vers `HOMELAB-DOCKER-USER` présent |
 | 15 | Redémarrage complet | `reboot` puis `verify.yml` | SSH, Docker, filtre, DeployOps, MonoOps, CrowdSec, Fail2ban actifs |
+| 16 | Conteneurs vers le LAN | `sudo docker run --rm busybox:1.37 sh -c 'nslookup deb.debian.org && wget -q -T5 -O /dev/null http://deb.debian.org && echo INTERNET_OK; wget -q -T5 -O /dev/null http://<IP OPNsense> \|\| echo LAN_REFUSE'` | `INTERNET_OK` puis `LAN_REFUSE` ; ligne `HOMELAB-DOCKER-LAN` dans `journalctl -k` ; scan Grype/Trivy de DeployOps toujours fonctionnel |
+| 17 | Mises à jour automatiques des dépôts tiers | `sudo unattended-upgrade --dry-run --debug 2>&1 \| grep -E 'Allowed origins\|will be upgraded'` ; `apt-cache policy docker-ce` | `site=download.docker.com` dans les origines ; candidat Docker dans la version majeure installée (priorité 990) |
 
 ## 2. Tests de détection CrowdSec sans risque
 

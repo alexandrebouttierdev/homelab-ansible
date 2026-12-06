@@ -21,10 +21,20 @@ sudo needrestart
 
 Redémarrer uniquement après confirmation de l’interruption possible.
 
-Les dépôts tiers sont mis à jour par APT comme Debian : Docker
-(`download.docker.com`) et CrowdSec (`packagecloud.io`). Après une mise à jour
-de Docker, vérifier `sudo iptables -S DOCKER-USER` (filtre rejoué par
-`docker-user-filter.service`). Après une mise à jour de CrowdSec :
+`unattended-upgrades` applique aussi les correctifs des dépôts tiers
+listés dans `unattended_upgrades_third_party_sites` : Docker
+(`download.docker.com`), CrowdSec (`packagecloud.io`) et cloudflared
+(`pkg.cloudflare.com`). Les paquets Docker restent sur leur version majeure
+installée : en changer est une opération manuelle
+([`docker.md`](docker.md#8-mise-à-jour-de-docker)). Un paquet dont un fichier
+de configuration a été modifié localement et que la nouvelle version change
+aussi (par exemple `/etc/crowdsec/config.yaml`) n’est pas mis à jour
+automatiquement : il reste dans `apt list --upgradable`, à traiter à la main.
+Journal : `/var/log/unattended-upgrades/unattended-upgrades.log`.
+
+Après une mise à jour de Docker, vérifier `sudo iptables -S DOCKER-USER`
+(filtre rejoué par `docker-user-filter.service`). Après une mise à jour de
+CrowdSec :
 `sudo cscli lapi status` (port `8095`) et
 `ls /etc/crowdsec/acquis.d/` (aucun `setup.*.yaml`).
 

@@ -29,6 +29,14 @@ ssh_password_authentication: "no"
 ssh_permit_root_login: "no"
 
 unattended_upgrades_enabled: true
+# Dépôts tiers ajoutés aux mises à jour automatiques, désignés par leur hôte :
+# Debian ne retient par défaut que ses propres origines. Les paquets Docker
+# restent sur leur version majeure installée (rôle docker) : les correctifs
+# passent seuls, un changement de version majeure reste manuel (docs/docker.md).
+unattended_upgrades_third_party_sites:
+  - download.docker.com   # Docker Engine, containerd et runc, Compose, Buildx
+  - packagecloud.io       # CrowdSec
+  - pkg.cloudflare.com    # cloudflared natif, s'il est activé
 apparmor_enabled: true
 ufw_enabled: true
 fail2ban_enabled: true
@@ -55,6 +63,15 @@ docker_add_admin_user: false
 # futurs 10.0.x.x et du réseau edge de DeployOps (172.31.250.0/24).
 docker_address_pool_base: 172.20.0.0/14
 docker_address_pool_size: 24
+# Les conteneurs ne peuvent pas ouvrir de connexion vers le LAN
+# (10.0.0.0/8, 192.168.0.0/16), sauf le DNS : une application ou un build
+# compromis ne peut pas viser OPNsense, la box ou le poste d'administration.
+# Internet et les autres conteneurs restent joignables. false : comportement
+# précédent (relancer playbooks/docker.yml).
+docker_block_lan_egress: true
+# Destinations du LAN que les conteneurs doivent quand même joindre, en CIDR
+# (ex. un Gotify local pour les notifications DeployOps : 192.168.10.30/32).
+docker_lan_egress_allowed_cidrs: []
 
 # DeployOps : plateforme de déploiement des applications (Docker Compose)
 # https://github.com/alexandrebouttierdev/deployops

@@ -86,6 +86,19 @@ Si le filtre `DOCKER-USER` bloque un accès légitime :
 `sudo /usr/local/sbin/docker-user-filter remove` (retour arrière immédiat),
 puis corriger `admin_cidr` et relancer `playbooks/docker.yml`.
 
+Si une application ne joint plus un service du LAN (refus
+`HOMELAB-DOCKER-LAN` dans `sudo journalctl -k`) : ajouter sa destination à
+`docker_lan_egress_allowed_cidrs`, ou en urgence passer
+`docker_block_lan_egress: false`, puis relancer `playbooks/docker.yml`
+([`docker.md`](docker.md#6-filtre-docker-user)).
+
+Si une mise à jour automatique de Docker pose problème : la liste des paquets
+mis à jour est dans `/var/log/unattended-upgrades/unattended-upgrades.log`.
+Revenir à la version précédente
+(`sudo apt install docker-ce=<version> docker-ce-cli=<version>`, versions
+listées par `apt-cache policy docker-ce`), puis suspendre les mises à jour
+automatiques de Docker ([`docker.md`](docker.md#8-mise-à-jour-de-docker)).
+
 ## Problème de stockage
 
 1. vérifier les espaces disponibles et les montages ;

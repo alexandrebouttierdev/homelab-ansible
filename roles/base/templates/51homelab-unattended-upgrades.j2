@@ -1,0 +1,9 @@
+// {{ ansible_managed }}
+// Dépôts tiers mis à jour par unattended-upgrades, en plus des origines
+// Debian de 50unattended-upgrades (les listes APT se cumulent).
+// Variable : unattended_upgrades_third_party_sites.
+Unattended-Upgrade::Origins-Pattern {
+{% for site in unattended_upgrades_third_party_sites %}
+        "site={{ site }}";
+{% endfor %}
+};

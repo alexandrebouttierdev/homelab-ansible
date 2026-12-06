@@ -1,0 +1,34 @@
+---
+# unattended-upgrades met à jour le dépôt Docker (rôle base). Chaque paquet
+# est retenu sur sa version majeure installée : les correctifs (démon,
+# containerd, runc) passent seuls, un changement de version majeure reste une
+# décision manuelle (docs/docker.md, section 8). Les versions sont relues à
+# chaque passage : après une montée de version majeure faite à la main,
+# l'épinglage la suit.
+- name: Lire les versions installées des paquets Docker
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - --showformat=${db:Status-Abbrev}${Version}
+      - "{{ item }}"
+  loop: "{{ docker_packages }}"
+  register: docker_installed_versions
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Épingler les paquets Docker sur leur version majeure
+  ansible.builtin.template:
+    src: docker-apt-preferences.j2
+    dest: /etc/apt/preferences.d/homelab-docker
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    docker_pinned_packages: >-
+      {{ docker_installed_versions.results
+         | selectattr('rc', 'equalto', 0)
+         | selectattr('stdout', 'match', '^ii ')
+         | list }}
+  when: docker_pinned_packages | length > 0

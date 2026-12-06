@@ -48,6 +48,24 @@
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "{{ '1' if unattended_upgrades_enabled else '0' }}";
 
+# Sans cela, Docker (dont runc, via containerd.io), CrowdSec et cloudflared
+# ne reçoivent leurs correctifs que par un apt upgrade manuel. Le fichier
+# Debian 50unattended-upgrades n'est pas modifié.
+- name: Inclure les dépôts tiers dans les mises à jour automatiques
+  ansible.builtin.template:
+    src: 51homelab-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/51homelab-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  when: unattended_upgrades_third_party_sites | length > 0
+
+- name: Retirer les dépôts tiers des mises à jour automatiques si la liste est vide
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/51homelab-unattended-upgrades
+    state: absent
+  when: unattended_upgrades_third_party_sites | length == 0
+
 - name: S'assurer que le répertoire needrestart conf.d existe
   ansible.builtin.file:
     path: /etc/needrestart/conf.d

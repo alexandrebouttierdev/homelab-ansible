@@ -1,0 +1,9 @@
+---
+# Paquets du dépôt officiel Docker : installés par le rôle et retenus sur
+# leur version majeure installée (tasks/apt-pin.yml).
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
