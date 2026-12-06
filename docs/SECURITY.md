@@ -29,9 +29,8 @@ UFW doit rester la couche hôte. Les ports publiés par Docker peuvent
 contourner UFW ; la chaîne `HOMELAB-DOCKER-USER` (unité
 `docker-user-filter.service`, rejouée à chaque démarrage de Docker) limite
 les publications à `admin_cidr` et refuse les connexions des conteneurs vers
-le LAN, DNS excepté (`docker_block_lan_egress`). Vérifier cette politique
-avec `docker ps`, `docker network inspect` et
-`iptables -S HOMELAB-DOCKER-USER`.
+le LAN, DNS excepté. Vérifier cette politique avec `docker ps`,
+`docker network inspect` et `iptables -S HOMELAB-DOCKER-USER`.
 
 Avant d'activer UFW, le rôle `firewall` vérifie que la session SSH
 d'Ansible provient de `admin_cidr` et s'arrête sinon.

@@ -58,13 +58,6 @@
     owner: root
     group: root
     mode: "0644"
-  when: unattended_upgrades_third_party_sites | length > 0
-
-- name: Retirer les dépôts tiers des mises à jour automatiques si la liste est vide
-  ansible.builtin.file:
-    path: /etc/apt/apt.conf.d/51homelab-unattended-upgrades
-    state: absent
-  when: unattended_upgrades_third_party_sites | length == 0
 
 - name: S'assurer que le répertoire needrestart conf.d existe
   ansible.builtin.file:

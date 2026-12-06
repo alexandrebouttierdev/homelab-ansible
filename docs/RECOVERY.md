@@ -88,8 +88,7 @@ puis corriger `admin_cidr` et relancer `playbooks/docker.yml`.
 
 Si une application ne joint plus un service du LAN (refus
 `HOMELAB-DOCKER-LAN` dans `sudo journalctl -k`) : ajouter sa destination à
-`docker_lan_egress_allowed_cidrs`, ou en urgence passer
-`docker_block_lan_egress: false`, puis relancer `playbooks/docker.yml`
+`docker_lan_egress_allowed_cidrs`, puis relancer `playbooks/docker.yml`
 ([`docker.md`](docker.md#6-filtre-docker-user)).
 
 Si une mise à jour automatique de Docker pose problème : la liste des paquets

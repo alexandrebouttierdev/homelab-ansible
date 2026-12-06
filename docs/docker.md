@@ -82,9 +82,9 @@ Contenu de la chaîne, dans l’ordre :
 
 1. connexions établies (dont les réponses des conteneurs) : acceptées ;
 2. sources `127.0.0.1` et `admin_cidr` : acceptées ;
-3. **conteneurs vers le LAN** (`docker_block_lan_egress: true`) : les
-   destinations de `docker_lan_egress_allowed_cidrs` sont acceptées, puis le
-   DNS (port 53, UDP et TCP) vers `10.0.0.0/8` et `192.168.0.0/16`, puis
+3. **conteneurs vers le LAN** : les destinations de
+   `docker_lan_egress_allowed_cidrs` sont acceptées, puis le DNS (port 53,
+   UDP et TCP) vers `10.0.0.0/8` et `192.168.0.0/16`, puis
    toute autre connexion vers ces réseaux est **refusée**
    (`icmp-admin-prohibited`, l’application échoue tout de suite) et
    journalisée (`HOMELAB-DOCKER-LAN`, 6 lignes par minute au plus) ;
@@ -118,10 +118,7 @@ sudo iptables -L HOMELAB-DOCKER-USER -v -n   # compteurs des refus vers le LAN
 sudo systemctl status docker-user-filter.service
 ```
 
-Retour arrière du seul point 3 : `docker_block_lan_egress: false`, puis
-`playbooks/docker.yml` (la chaîne est remplacée atomiquement).
-
-Retour arrière (laisse Docker sans filtre complémentaire) :
+Retirer le filtre en urgence (laisse Docker sans filtre complémentaire) :
 
 ```bash
 sudo /usr/local/sbin/docker-user-filter remove
@@ -179,6 +176,6 @@ ansible-playbook playbooks/docker.yml --ask-become-pass   # épingle la nouvelle
 ansible-playbook playbooks/verify.yml --ask-become-pass
 ```
 
-Retour arrière des mises à jour automatiques de Docker : retirer
+Suspendre les mises à jour automatiques de Docker : retirer
 `download.docker.com` de `unattended_upgrades_third_party_sites`, puis
 relancer `playbooks/site.yml --tags base`.

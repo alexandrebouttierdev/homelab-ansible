@@ -1,7 +1,8 @@
 # Audit de sécurité : dépôt homelab-ansible
 
-Date : 6 décembre 2026. Audit **statique**, en lecture seule : aucun fichier
-de configuration n'a été modifié et rien n'a été exécuté sur le serveur.
+Date : 6 décembre 2026. Audit **statique** du dépôt : la configuration
+n'est déployée sur aucun hôte. Les corrections faites depuis sont signalées
+dans le résumé.
 
 | Élément audité | Version |
 | --- | --- |
@@ -39,8 +40,7 @@ Les risques restants tiennent surtout à **ce qui est exposé et à qui** :
 Aucun secret en clair n'a été trouvé dans le dépôt.
 
 Suivi : S5 (point 4) et S6 sont corrigés dans le dépôt depuis le
-6 décembre 2026, pas encore déployés sur le serveur (détail dans leurs
-sections).
+6 décembre 2026 (détail dans leurs sections).
 
 | Sévérité | Nombre | Constats |
 | --- | --- | --- |
@@ -57,11 +57,14 @@ sections).
 - Code amont relu aux versions épinglées : `deploy/compose/compose.yaml`,
   `deploy/backup.sh` et la revue de sécurité de DeployOps ; proxy Docker,
   cookie de session et documentation de sécurité de MonoOps.
-- **Pas d'accès au serveur** (`192.168.1.17`) : versions installées, ports
-  réellement ouverts, état d'AppArmor et du noyau ne sont pas vérifiés. La
-  section 6 donne les commandes en lecture seule pour les relever.
-- **CVE** : analyse partielle (section 5). Sans la liste des paquets
-  installés, aucune conclusion n'est possible sur les paquets Debian.
+- **Configuration déployée sur aucun hôte** (précision de l'utilisateur,
+  6 décembre 2026) : il n'y a ni versions installées, ni ports ouverts, ni
+  état d'AppArmor à relever. Les corrections se font directement dans le
+  dépôt, sans procédure de transition. La section 6 donne les commandes à
+  lancer après le premier provisionnement.
+- **CVE** : analyse partielle (section 5). Les versions des paquets seront
+  celles du premier provisionnement : aucune conclusion n'est possible avant
+  sur les paquets Debian.
 - Hors périmètre : OPNsense, Livebox, compte Cloudflare (configurés à la
   main), applications déployées par DeployOps.
 
@@ -84,9 +87,8 @@ sections).
 
 ## 4. Constats
 
-Chaque constat indique : la preuve, le risque, la correction proposée et son
-risque de coupure. **Aucune correction n'est appliquée** : chacune attend
-votre accord.
+Chaque constat indique la preuve, le risque et la correction proposée.
+S5 et S6 sont corrigés dans le dépôt ; les autres attendent votre accord.
 
 ### S1 — Console DeployOps sur Internet, un seul facteur, chemin vers root · ÉLEVÉE
 
@@ -146,10 +148,9 @@ votre accord.
 - **Correction** : séparer deux notions : `admin_cidr` = poste
   d'administration (`192.168.x.20/32` ou futur VLAN de management) pour SSH
   et MonoOps ; le filtre `DOCKER-USER` peut garder le LAN si un service doit
-  y être publié (aucun aujourd'hui). **Risque de coupure SSH** : la garde du
-  rôle `firewall` refuse UFW si la session vient d'ailleurs ; garder une
-  session ouverte et un accès console. Retour arrière : remettre la valeur
-  précédente et relancer `--tags firewall`.
+  y être publié (aucun aujourd'hui). Point d'attention : la garde du rôle
+  `firewall` refuse UFW si la session d'Ansible ne vient pas de
+  `admin_cidr` ; provisionner depuis le poste d'administration.
 
 ### S4 — MonoOps en HTTP clair, administrateur de fait des données · MOYENNE
 
@@ -168,8 +169,8 @@ votre accord.
   "127.0.0.1:{{ monoops_port }}"`, suppression de la règle UFW `9090`, accès
   par `ssh -L 9090:127.0.0.1:9090 alex@<dell>`. `verify` interroge déjà
   `127.0.0.1`. Alternative : tunnel cloudflared natif + Cloudflare Access +
-  passkeys (plus de pièces). Sans coupure de service, mais change la façon
-  d'accéder à MonoOps ; retour arrière : remettre `":{{ monoops_port }}"`.
+  passkeys (plus de pièces). Change seulement la façon d'accéder à
+  MonoOps.
 
 ### S5 — Paquets tiers hors des mises à jour automatiques · MOYENNE
 
@@ -185,7 +186,7 @@ votre accord.
   ouvertes tant qu'un `apt full-upgrade` manuel n'est pas fait. DeployOps
   construit et exécute du code tiers (dépendances npm/Go) : c'est le
   scénario visé.
-- **Statut : corrigé dans le dépôt le 6 décembre 2026, pas encore déployé.**
+- **Statut : corrigé dans le dépôt le 6 décembre 2026.**
   - Rôle `base` : `/etc/apt/apt.conf.d/51homelab-unattended-upgrades`
     ajoute les dépôts par leur hôte (`site=download.docker.com`,
     `site=packagecloud.io`, `site=pkg.cloudflare.com` ; variable
@@ -194,13 +195,14 @@ votre accord.
   - Rôle `docker` : `/etc/apt/preferences.d/homelab-docker` retient chaque
     paquet Docker sur sa version majeure installée (priorité 990, jamais de
     retour en arrière) : correctifs automatiques, version majeure manuelle.
-  - Testé hors serveur avec `unattended-upgrade --dry-run` : sans le
+  - Testé sur le banc de développement avec `unattended-upgrade --dry-run` : sans le
     fichier, aucun paquet Docker n'est retenu ; avec, les cinq le sont ; un
     faux dépôt contenant une version majeure supérieure n'est pas choisi.
-  - Effet sur le serveur : redémarrage de `dockerd` ou `containerd` lors
-    d'une mise à jour (matin) ; `live-restore` garde les conteneurs,
-    `docker-user-filter.service` rejoue le filtre. Procédure et retour
-    arrière : `docs/docker.md` §8, `docs/RECOVERY.md`.
+  - En exploitation : redémarrage de `dockerd` ou `containerd` lors d'une
+    mise à jour (matin) ; `live-restore` garde les conteneurs,
+    `docker-user-filter.service` rejoue le filtre. Changement de version
+    majeure et mise à jour défectueuse : `docs/docker.md` §8,
+    `docs/RECOVERY.md`.
 
 ### S6 — Les conteneurs peuvent joindre tout le LAN · MOYENNE
 
@@ -211,7 +213,7 @@ votre accord.
 - **Risque** : une application ou un build compromis (dépendance
   malveillante) peut atteindre l'interface d'OPNsense, la Livebox, le poste
   d'administration, puis s'y attaquer.
-- **Statut : corrigé dans le dépôt le 6 décembre 2026, pas encore déployé.**
+- **Statut : corrigé dans le dépôt le 6 décembre 2026.**
   `HOMELAB-DOCKER-USER` refuse (`REJECT`, journalisé `HOMELAB-DOCKER-LAN`)
   les nouvelles connexions des conteneurs vers `10.0.0.0/8` et
   `192.168.0.0/16`, avant le `RETURN` des réseaux Docker.
@@ -222,14 +224,12 @@ votre accord.
     Grype/Trivy de DeployOps (`docker run` sans `--network`,
     `internal/infrastructure/scanner/runner.go` amont), interrogent
     directement le résolveur du LAN.
-  - Testé hors serveur (espaces de noms réseau, `iptables-nft`) : Internet et
-    DNS passent, HTTP vers le LAN est refusé immédiatement, le poste
-    d'administration joint toujours un port publié, le chargement est
-    idempotent et `docker_block_lan_egress: false` rétablit l'ancienne
-    chaîne.
-  - Contrôle : rôle `verify`. Retour arrière : `docker_block_lan_egress:
-    false` puis `playbooks/docker.yml`, ou `docker-user-filter remove` en
-    urgence (`docs/docker.md` §6, `docs/RECOVERY.md`).
+  - Testé sur le banc de développement (espaces de noms réseau,
+    `iptables-nft`) : Internet et DNS passent, HTTP vers le LAN est refusé
+    immédiatement, le poste d'administration joint toujours un port publié,
+    le chargement est idempotent.
+  - Contrôle : rôle `verify`. En urgence : `docker-user-filter remove`
+    (`docs/docker.md` §6, `docs/RECOVERY.md`).
 
 ### S7 — Sauvegardes sur le même disque, hors site non automatisé · MOYENNE
 
@@ -278,7 +278,7 @@ votre accord.
   `ip_forward`), les redirections ICMP restent acceptées.
 - **Correction** : `net.ipv4.conf.{all,default}.accept_redirects = 0`,
   `send_redirects = 0`, `net.ipv6.conf.{all,default}.accept_redirects = 0`,
-  `log_martians = 1`, après relevé des valeurs actuelles (section 6).
+  `log_martians = 1`, après relevé des valeurs par défaut sur le banc.
   Éviter `rp_filter = 1` strict sans test (réseaux Docker).
 
 ### S11 — Compléments SSH · FAIBLE
@@ -363,9 +363,9 @@ Debian), puis depuis le Mac Studio :
 `grype traefik:v3.7.18`, `grype postgres:18.7-alpine`,
 `grype redis:8.12.0-alpine`, `grype moby/buildkit:v0.35.0-rootless`,
 `grype cloudflare/cloudflared:2026.11.1`, et l'image `deployops:67422758b71c`
-exportée du serveur.
+une fois construite.
 
-## 6. Commandes de vérification en lecture seule (sur le Dell)
+## 6. Commandes de vérification en lecture seule (après le premier provisionnement)
 
 ```bash
 # Réseau réel (S2, S3)
@@ -407,12 +407,13 @@ couvre-t-elle `deploy.<domaine>` ?
 
 ## 7. Plan de correction proposé
 
-Par ordre, chaque étape validée avant la suivante, testée d'abord sur le
-banc VirtualBox (`docs/security-testing.md`).
+Rien n'étant déployé, chaque correction se fait directement dans le dépôt,
+validée sur le banc VirtualBox (`docs/security-testing.md`) avant le premier
+provisionnement du Dell.
 
-| # | Action | Constat | Où | Coupure possible |
+| # | Action | Constat | Où | Point d'attention |
 | --- | --- | --- | --- | --- |
-| 1 | Relever l'état réel (section 6) | S2, CVE | serveur, lecture seule | aucune |
+| 1 | Confirmer le réseau du Dell (OPNsense ou Livebox) | S2 | réseau, inventaire | aucun |
 | 2 | Cloudflare Access sur la console DeployOps | S1 | Cloudflare + docs | aucune |
 | 3 | Corriger l'adressage (inventaire ou réseau) | S2 | `hosts.yml`, `main.yml`, docs | SSH si l'adresse change : console physique |
 | 4 | MonoOps en `127.0.0.1` + tunnel SSH ; `admin_cidr` restreint au poste | S4, S3 | rôles `monoops`, `firewall`, docs | SSH (garde UFW, session de secours) |
@@ -421,6 +422,6 @@ banc VirtualBox (`docs/security-testing.md`).
 | 7 | Isolation conteneurs → LAN — **fait dans le dépôt** | S6 | `docker-user-filter.j2`, rôle `verify`, docs | applications qui joignent le LAN (exceptions : `docker_lan_egress_allowed_cidrs`) |
 | 8 | Durcissements faibles (sysctl, SSH, `pam_wheel`, clés APT, CI, commentaires) | S9-S15 | rôles concernés | SSH pour S11 : session de secours |
 
-Après chaque modification : `./scripts/static-checks.sh`, `--check --diff`,
-application, seconde exécution (idempotence), `playbooks/verify.yml`, et
-les contrôles ciblés de la section 6.
+Après chaque modification, sur le banc : `./scripts/static-checks.sh`,
+`--check --diff`, application, seconde exécution (idempotence),
+`playbooks/verify.yml`, et les contrôles ciblés de la section 6.

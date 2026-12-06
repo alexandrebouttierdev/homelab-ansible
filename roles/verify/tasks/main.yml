@@ -93,7 +93,6 @@
   when:
     - not ansible_check_mode
     - docker_install | bool
-    - docker_block_lan_egress | bool
 
 - name: Exiger le refus des connexions des conteneurs vers le LAN
   ansible.builtin.assert:
@@ -111,7 +110,6 @@
   when:
     - not ansible_check_mode
     - docker_install | bool
-    - docker_block_lan_egress | bool
 
 - name: Lire l'épinglage des paquets Docker
   ansible.builtin.stat:
