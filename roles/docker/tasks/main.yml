@@ -28,12 +28,6 @@
     docker_apt_arch: "{{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}"
   when: docker_install | bool
 
-- name: Retirer l'ancien fichier sources.list Docker (migration deb822)
-  ansible.builtin.file:
-    path: /etc/apt/sources.list.d/docker.list
-    state: absent
-  when: docker_install | bool
-
 - name: Créer le répertoire des clés APT
   ansible.builtin.file:
     path: /etc/apt/keyrings

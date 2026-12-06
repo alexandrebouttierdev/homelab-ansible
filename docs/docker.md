@@ -75,8 +75,8 @@ filtre pas. Le rôle installe :
   saut vers elle en tête de `DOCKER-USER`, sans jamais vider `DOCKER-USER` ;
 - `docker-user-filter.service` (`oneshot`, `PartOf=docker.service`) : rejoue
   le script à chaque démarrage ou redémarrage de Docker. Docker recrée
-  `DOCKER-USER` vide à son démarrage ; les anciennes règles posées par
-  `ansible.builtin.iptables` étaient donc perdues au premier reboot.
+  `DOCKER-USER` vide à son démarrage : des règles posées une seule fois
+  seraient perdues au premier redémarrage.
 
 Contenu de la chaîne, dans l’ordre :
 

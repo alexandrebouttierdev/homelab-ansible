@@ -72,7 +72,7 @@ Suivi : S5 (point 4) et S6 sont corrigés dans le dépôt depuis le
 
 | Domaine | Constat | Preuve |
 | --- | --- | --- |
-| Privilèges | sudo avec mot de passe, aucune règle `NOPASSWD`, ancienne règle supprimée | `playbooks/bootstrap.yml` |
+| Privilèges | sudo avec mot de passe, aucune règle `NOPASSWD` | `playbooks/bootstrap.yml` |
 | Docker | `alex` hors du groupe `docker` ; refus d'une écoute TCP du démon | `roles/docker/tasks/main.yml:141-172` |
 | Pare-feu | chaîne dédiée `HOMELAB-DOCKER-USER`, `DOCKER-USER` jamais vidée, rejouée à chaque démarrage de Docker, contrôlée par `verify` | `roles/docker/templates/docker-user-filter.j2` |
 | Anti-coupure | UFW refusé si la session Ansible ne vient pas de `admin_cidr` | `roles/firewall/tasks/main.yml:46-88` |

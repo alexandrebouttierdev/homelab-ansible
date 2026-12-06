@@ -19,12 +19,6 @@
     state: present
   when: cloudflared_enabled | bool
 
-- name: Retirer l'ancien fichier sources.list cloudflared (migration deb822)
-  ansible.builtin.file:
-    path: /etc/apt/sources.list.d/cloudflared.list
-    state: absent
-  when: cloudflared_enabled | bool
-
 - name: Ajouter le dépôt officiel Cloudflare
   ansible.builtin.deb822_repository:
     name: cloudflared
@@ -74,12 +68,6 @@
   when: cloudflared_enabled | bool
   no_log: true
   notify: Restart cloudflared
-
-- name: Retirer l'ancien fichier d'environnement s'il existe
-  ansible.builtin.file:
-    path: /etc/cloudflared/tunnel.env
-    state: absent
-  when: cloudflared_enabled | bool
 
 - name: Installer l'unité systemd cloudflared-homelab
   ansible.builtin.template:

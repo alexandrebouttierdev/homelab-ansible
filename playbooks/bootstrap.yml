@@ -57,11 +57,6 @@
           %sudo ALL=(ALL:ALL) ALL
         validate: /usr/sbin/visudo -cf %s
 
-    - name: Retirer l'ancienne règle locale sans mot de passe si elle existe
-      ansible.builtin.file:
-        path: /etc/sudoers.d/ansible-alex
-        state: absent
-
     - name: Vérifier la syntaxe de la configuration sudo
       ansible.builtin.command:
         cmd: /usr/sbin/visudo -c
