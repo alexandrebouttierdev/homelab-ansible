@@ -91,9 +91,11 @@ Ansible demande le mot de passe au lancement avec `--ask-become-pass`.
 Au premier provisionnement, `scripts/first-run.sh` lance
 `playbooks/bootstrap.yml`, qui se connecte comme `alex`, utilise temporairement
 `su` avec le mot de passe root saisi à l’exécution, installe `sudo` et ajoute
-`alex` au groupe correspondant. Le script réinitialise la connexion SSH avant
-de lancer le préflight, qui demande le mot de passe sudo d’`alex`. Une session
-SSH initiale et le mot de passe root restent nécessaires.
+`alex` au groupe correspondant. Le script réinitialise la connexion SSH puis
+lance `playbooks/site.yml`, qui demande le mot de passe sudo d’`alex`. Le
+mot de passe du Vault, saisi une fois, passe aux deux playbooks par une
+variable d’environnement (`scripts/vault-password-env.sh`), jamais par un
+fichier. Une session SSH initiale et le mot de passe root restent nécessaires.
 
 ## MonoOps
 

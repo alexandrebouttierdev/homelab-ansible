@@ -138,12 +138,14 @@ Garder **une session SSH ouverte** sur le Dell pendant toute la suite.
 
 ```bash
 ./scripts/first-run.sh
-#   1. bootstrap : mot de passe root  → python3, sudo, alex dans « sudo »
-#   2. préflight : mot de passe d'alex → Debian 13, disque, ports, résumé matériel
-
-ansible-playbook playbooks/site.yml --check --diff --ask-become-pass --ask-vault-pass
-ansible-playbook playbooks/site.yml --ask-become-pass --ask-vault-pass
+#   mot de passe du Vault (une seule fois), puis :
+#   1. bootstrap (BECOME password : root)  → python3, sudo, alex dans « sudo »
+#   2. site.yml (BECOME password : alex)   → préflight, tous les rôles, verify
 ```
+
+Le préflight s’arrête avant toute modification si `deployops_public_url` ou un
+secret du Vault a gardé sa valeur d’exemple. Après un arrêt, corriger puis
+relancer le script.
 
 Ordre des rôles : base, compte, AppArmor, SSH, UFW, Fail2ban, sysctl, swap,
 Docker (+ filtre `DOCKER-USER`), DeployOps, MonoOps, CrowdSec, cloudflared

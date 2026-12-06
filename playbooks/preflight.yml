@@ -54,6 +54,20 @@
           deployops_api_port, monoops_port et crowdsec_lapi_port doivent être
           distincts (inventory/group_vars/all/main.yml).
 
+    # Mêmes contrôles que les rôles : une URL d'exemple ou un secret manquant
+    # arrête site.yml ici, avant SSH, UFW ou Docker.
+    - name: Vérifier les paramètres et les secrets de DeployOps
+      ansible.builtin.include_role:
+        name: deployops
+        tasks_from: validate
+      when: deployops_enabled | bool
+
+    - name: Vérifier le token du tunnel natif
+      ansible.builtin.include_role:
+        name: cloudflared
+        tasks_from: validate
+      when: cloudflared_enabled | bool
+
     - name: Vérifier la présence de Python 3
       ansible.builtin.command:
         cmd: python3 --version

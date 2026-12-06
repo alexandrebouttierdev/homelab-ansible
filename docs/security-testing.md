@@ -32,9 +32,9 @@ distinct.
 | # | Contrôle | Commande / méthode | Attendu |
 | --- | --- | --- | --- |
 | 1 | Contrôles statiques | `./scripts/static-checks.sh` | OK |
-| 2 | Bootstrap d’une Debian minimale | `./scripts/first-run.sh` | `python3`, `sudo` installés ; préflight OK |
-| 3 | Prévisualisation sur hôte neuf | `site.yml --check` | aucun échec |
-| 4 | Provisionnement réel | `site.yml` | aucun échec, rôle `verify` validé |
+| 2 | Premier provisionnement d’une Debian minimale | `./scripts/first-run.sh -i <copie>/hosts.yml` | une saisie du Vault ; `python3`, `sudo` installés ; aucun échec, rôle `verify` validé |
+| 3 | Arrêt avant modification | `first-run.sh` avec `deployops_public_url` d’exemple ou un secret `REMPLACER` | arrêt au préflight, aucun rôle appliqué |
+| 4 | Relance après un arrêt | `first-run.sh` à nouveau | reprise sans erreur |
 | 5 | Idempotence | second `site.yml` | `changed=0` |
 | 6 | Prévisualisation sur hôte provisionné | `site.yml --check` | `changed=0` |
 | 7 | SSH par clé après durcissement | nouvelle session `ssh -o PasswordAuthentication=no` | connexion ; mot de passe refusé |
@@ -112,6 +112,8 @@ appliqués à une copie du dépôt et non versionnés :
   pas d’un espace de noms réseau de conteneur (parseur UFW testé par
   `cscli explain`).
 
-Résultats : contrôles 1 à 15 passés, avec ces adaptations. Ils doivent être
+Résultats : contrôles 1 à 15 passés, avec ces adaptations (contrôles 2 à 4
+sous leur forme d’alors : `first-run.sh` limité au bootstrap et au préflight,
+puis `site.yml`). Ils doivent être
 rejoués sur VirtualBox (AppArmor, swap, overlayfs, journaux UFW réels), puis
 sur le Dell.

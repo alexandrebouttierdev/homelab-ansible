@@ -3,7 +3,7 @@
 ## Avant toute exécution
 
 1. ouvrir une session SSH déjà authentifiée ;
-2. exécuter `playbooks/preflight.yml --ask-become-pass` ;
+2. exécuter `playbooks/preflight.yml --ask-become-pass --ask-vault-pass` ;
 3. vérifier les changements avec `--check --diff` ;
 4. effectuer une sauvegarde de la configuration et des secrets nécessaires ;
 5. exécuter seulement le playbook concerné.
@@ -59,8 +59,8 @@ Versions épinglées dans `inventory/group_vars/all/main.yml` :
 
 ```bash
 ansible homelab -m ping
-ansible-playbook playbooks/preflight.yml --ask-become-pass
-ansible-playbook playbooks/verify.yml --ask-become-pass
+ansible-playbook playbooks/preflight.yml --ask-become-pass --ask-vault-pass
+ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass
 sudo systemctl --failed
 sudo journalctl -p warning --since "1 hour ago"
 ```

@@ -38,6 +38,7 @@ done
 
 echo "==> Vérification de la syntaxe des scripts shell"
 bash -n scripts/first-run.sh scripts/static-checks.sh
+sh -n scripts/vault-password-env.sh
 
 echo "==> ansible-inventory --graph"
 ansible-inventory --graph

@@ -1,0 +1,10 @@
+---
+- name: Vérifier que le token Cloudflare est défini si le tunnel est activé
+  ansible.builtin.assert:
+    that:
+      - cloudflared_tunnel_token | length > 20
+      - "'REMPLACER' not in cloudflared_tunnel_token"
+    fail_msg: >-
+      Définir cloudflared_tunnel_token dans inventory/group_vars/all/vault.yml
+      (Ansible Vault), puis activer cloudflared_enabled.
+  when: cloudflared_enabled | bool
