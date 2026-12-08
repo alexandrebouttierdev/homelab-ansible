@@ -40,12 +40,11 @@ CrowdSec :
 
 ## Mise à jour de DeployOps et de MonoOps
 
-Versions épinglées dans `inventory/group_vars/all/main.yml` :
-
-- DeployOps : `deployops_version` (commit), procédure et retour arrière dans
-  [`deployops.md`](deployops.md#6-mise-à-jour) ; le rôle sauvegarde avant de
+- DeployOps suit la dernière release GitHub. Procédure et retour arrière :
+  [`deployops.md`](deployops.md#6-mise-à-jour). Le rôle sauvegarde avant de
   changer de version.
-- MonoOps : `monoops_version` et `monoops_sha256`, voir
+- MonoOps : versions épinglées `monoops_version` et `monoops_sha256` dans
+  `inventory/group_vars/all/main.yml`, voir
   [`monoops.md`](monoops.md#4-mise-à-jour-de-version).
 
 ## Mise à jour Ansible

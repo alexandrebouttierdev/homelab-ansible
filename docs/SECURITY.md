@@ -3,8 +3,8 @@
 ## Périmètre
 
 Ansible gère SSH, AppArmor, UFW, Fail2ban, Docker et son filtre
-`DOCKER-USER`, l'installation et la mise à jour de DeployOps (version
-épinglée) et de sa sauvegarde planifiée, CrowdSec (détection), MonoOps et,
+`DOCKER-USER`, l'installation et la mise à jour de DeployOps (dernière
+release GitHub) et de sa sauvegarde planifiée, CrowdSec (détection), MonoOps et,
 s'il est activé, le cloudflared natif. DeployOps reste responsable des
 applications, de leurs conteneurs et de leurs bases. OPNsense (pare-feu,
 Suricata, Unbound) est configuré à la main.

@@ -77,10 +77,9 @@ docker_lan_egress_allowed_cidrs: []
 # deployops_redis_password, deployops_encryption_key,
 # deployops_cloudflare_tunnel_token.
 deployops_enabled: true
-deployops_repo_url: https://github.com/alexandrebouttierdev/deployops.git
-# Commit exact (aucune release publiée) ; l'image est construite sur le serveur.
-# Changer cette valeur déclenche une sauvegarde puis la mise à jour.
-deployops_version: "67422758b71c5da1104d0537362a8e06d6485417"
+# Dernière release GitHub. Le rôle résout son commit et construit l'image
+# sur le serveur. Une release plus récente déclenche une sauvegarde, puis
+# la mise à jour.
 # URL publique de la console, publiée dans le tunnel Cloudflare (à définir).
 deployops_public_url: "https://deploy.example.com"
 # Mode homelab : HTTPS par Cloudflare, aucun port entrant (ADR-016 DeployOps).

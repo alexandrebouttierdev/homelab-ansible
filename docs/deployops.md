@@ -10,10 +10,10 @@ le rôle `deployops` automatise sans en changer les fichiers.
 
 | Étape | Détail |
 | --- | --- |
-| Contrôles | Docker présent, `deployops_version` = commit complet, URL publique en `https://` (refuse `example.com`), secrets du Vault présents et bien formés, jeton du tunnel distinct de celui du cloudflared natif |
+| Contrôles | Docker présent, URL publique en `https://` (refuse `example.com`), secrets du Vault présents et bien formés, jeton du tunnel distinct de celui du cloudflared natif |
 | Espaces de noms utilisateur | BuildKit rootless les exige ; un réglage sysctl (`/etc/sysctl.d/60-deployops-userns.conf`) n’est posé que si le noyau les restreint |
-| Code | `git clone` du dépôt au commit épinglé dans `/usr/local/src/deployops` |
-| Image | `docker build` → `deployops:<12 premiers caractères du commit>` (aucune image n’est publiée par DeployOps) ; sautée si l’image existe |
+| Code | archive de la dernière release GitHub, au commit exact de son étiquette, extraite dans `/usr/local/src/deployops` |
+| Image | `docker build` → `deployops:<12 premiers caractères du commit de la release>` (aucune image n’est publiée) ; sautée si l’image existe |
 | Sauvegarde avant mise à jour | `backup.sh backup` si la version change et que PostgreSQL tourne ; un échec arrête la mise à jour |
 | Fichiers | `compose.yaml`, `env.example`, `setup.sh`, `backup.sh` copiés tels quels ; `traefik.yaml` copié avec un seul ajout : l’en-tête `Cf-Connecting-Ip` dans le journal d’accès (pour CrowdSec) |
 | `.env` (`0600`) | généré depuis l’inventaire et le Vault, toutes les clés de `env.example` |
@@ -48,7 +48,6 @@ jeton (le rôle le vérifie).
 | Variable | Valeur par défaut | Rôle |
 | --- | --- | --- |
 | `deployops_enabled` | `true` | installer DeployOps |
-| `deployops_version` | commit `67422758…` | version exacte (DeployOps n’a pas de release) |
 | `deployops_public_url` | `https://deploy.example.com` | **à remplacer** par le nom publié dans le tunnel |
 | `deployops_http_port` / `deployops_https_port` | `127.0.0.1:80` / `127.0.0.1:443` | Traefik lié à la boucle locale |
 | `deployops_api_port` | `8080` | API locale (diagnostic) |
@@ -56,6 +55,9 @@ jeton (le rôle le vérifie).
 | `deployops_edge_traefik_ip` / `deployops_edge_cloudflared_ip` | `172.31.250.10` / `.20` | adresses fixes de DeployOps |
 | `deployops_backup_timer_enabled` | `true` | sauvegarde quotidienne |
 | `deployops_backup_dir` / `_keep` / `_on_calendar` | `/var/backups/deployops` / `14` / `03:17` | |
+
+La version n’est pas une variable d’inventaire. Chaque exécution installe la
+dernière release GitHub de DeployOps, au commit exact de son étiquette.
 
 Vault (`ansible-vault edit inventory/group_vars/all/vault.yml`) :
 
@@ -107,18 +109,27 @@ Diagnostic du tunnel : tableau « Diagnostic » du guide amont (jeton, route
 
 ## 6. Mise à jour
 
-1. Lire le changelog de DeployOps entre l’ancien et le nouveau commit.
-2. Mettre le nouveau commit complet dans `deployops_version`.
-3. Relancer `playbooks/deployops.yml` : sauvegarde (`backup.sh`), nouveau
-   build, copie des fichiers, `setup.sh` (nouvelles variables), `up --wait`
-   (migrations).
+Relancer `playbooks/deployops.yml`. Le rôle interroge la dernière release,
+puis le commit de son étiquette.
+
+1. Lire le changelog de DeployOps depuis la version en place.
+2. Si ce commit diffère de l’image installée et que PostgreSQL tourne,
+   `backup.sh` s’exécute avant toute copie. Un échec arrête la mise à jour.
+3. L’archive de ce commit est téléchargée, l’image
+   `deployops:<12 caractères>` est construite, les fichiers sont copiés,
+   `setup.sh` complète les nouvelles variables, puis `up --wait` applique
+   les migrations.
 4. Si `traefik.yaml` a changé de structure, le rôle s’arrête avec un message
-   explicite avant d’écrire quoi que ce soit : adapter la tâche
+   explicite avant d’écrire la configuration Traefik : adapter la tâche
    « Installer la configuration Traefik ».
 
-Retour arrière : remettre l’ancien commit (l’image précédente est encore
-présente) **et** restaurer l’archive prise avant la mise à jour, car les
-migrations ne s’annulent pas :
+Retour arrière : restaurer l’archive prise avant la mise à jour. Les
+migrations ne s’annulent pas. L’image précédente est encore sur l’hôte. La
+prochaine exécution du rôle réinstalle la dernière release : la relancer
+une fois une release corrigée publiée. Pour rester sur l’image précédente
+en attendant, remettre son nom (`deployops:` suivi des 12 caractères du
+commit) dans `DEPLOYOPS_IMAGE` de `/opt/deployops/.env` et exécuter
+`docker compose up` sans relancer Ansible.
 
 ```bash
 cd /opt/deployops && sudo ./backup.sh restore /var/backups/deployops/deployops-<date>.tar.gz

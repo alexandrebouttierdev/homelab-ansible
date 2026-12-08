@@ -3,13 +3,11 @@
   ansible.builtin.assert:
     that:
       - docker_install | bool
-      - deployops_version is match('^[0-9a-f]{40}$')
       - deployops_public_url is match('^https://[^/]+$')
       - "'example.com' not in deployops_public_url"
     fail_msg: >-
-      DeployOps exige Docker, un commit exact dans deployops_version et une
-      URL publique https://nom (sans chemin) dans deployops_public_url
-      (inventory/group_vars/all/main.yml).
+      DeployOps exige Docker et une URL publique https://nom (sans chemin)
+      dans deployops_public_url (inventory/group_vars/all/main.yml).
 
 - name: Vérifier les secrets de DeployOps dans vault.yml (voir docs/deployops.md)
   ansible.builtin.assert:

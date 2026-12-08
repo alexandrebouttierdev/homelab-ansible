@@ -8,7 +8,7 @@ de responsabilité, et `docs/SECURITY.md` pour les règles de sécurité.
 
 Ansible gère l’hôte Debian, SSH, le firewall, AppArmor, Fail2ban, Docker
 Engine et son filtre `DOCKER-USER`, l’installation et la mise à jour de
-DeployOps (commit épinglé) et de sa sauvegarde, CrowdSec (détection seule),
+DeployOps (dernière release GitHub) et de sa sauvegarde, CrowdSec (détection seule),
 MonoOps et, lorsqu’il est activé, le cloudflared natif. DeployOps gère les
 déploiements applicatifs, leurs conteneurs, leurs bases PostgreSQL et leurs
 domaines. Ne faites pas gérer ces applications ou leurs données par Ansible.
@@ -42,7 +42,7 @@ utilisé et ne doit pas être réinstallé à côté de DeployOps.
 - N’activez pas le blocage CrowdSec (`crowdsec_firewall_bouncer_enabled`,
   `crowdsec_simulation: false`) sans demande explicite.
 - N’inventez pas de variable, chemin ou commande de DeployOps : vérifiez-les
-  dans son dépôt, au commit de `deployops_version`.
+  dans son dépôt, sur la dernière release.
 - Préférez les modules Ansible natifs aux commandes shell. Toute commande
   `command`/`shell` doit être en lecture seule ou clairement idempotente,
   avec `changed_when` adapté.

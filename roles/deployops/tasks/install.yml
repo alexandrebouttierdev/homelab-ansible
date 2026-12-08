@@ -48,28 +48,164 @@
   ansible.builtin.set_fact:
     deployops_simulated: "{{ ansible_check_mode and deployops_install_dir_result is changed }}"
 
-# Absent d'une Debian 13 minimale.
-- name: Installer git (récupération du code de DeployOps)
+# Absent d'une Debian 13 minimale. Le téléchargement passe par HTTPS.
+- name: Installer les certificats pour télécharger DeployOps
   ansible.builtin.apt:
-    name: git
+    name: ca-certificates
     state: present
-  register: deployops_git_package
 
-- name: Récupérer le code de DeployOps au commit épinglé
-  ansible.builtin.git:
-    repo: "{{ deployops_repo_url }}"
-    dest: "{{ deployops_source_dir }}"
-    version: "{{ deployops_version }}"
-    force: false
-  register: deployops_source
-  when: not ansible_check_mode or deployops_git_package is not changed
+# Le fichier mémorise le commit déjà extrait. Il est absent tant que le
+# code venait d'un clone : la prochaine exécution remplace cet arbre.
+- name: Lire le commit DeployOps déjà extrait
+  ansible.builtin.slurp:
+    src: "{{ deployops_commit_file }}"
+  register: deployops_installed_commit
+  failed_when: false
+  changed_when: false
 
-# En --check, le code n'est lisible que s'il est déjà au commit épinglé.
+- name: Vérifier la présence du code DeployOps extrait
+  ansible.builtin.stat:
+    path: "{{ deployops_source_dir }}/Dockerfile"
+  register: deployops_dockerfile
+
+# Lecture seule, y compris en --check, pour connaître l'image à construire.
+# Le commit est celui de l'étiquette. target_commitish est un nom de branche.
+- name: Interroger la dernière release DeployOps
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ deployops_github_repo }}/releases/latest"
+    method: GET
+    headers:
+      Accept: application/vnd.github+json
+      X-GitHub-Api-Version: "2022-11-28"
+    status_code: 200
+    timeout: 30
+  register: deployops_release
+  check_mode: false
+  changed_when: false
+
+- name: Vérifier l'étiquette de la dernière release DeployOps
+  ansible.builtin.assert:
+    that:
+      - deployops_release.json.tag_name is match('^[A-Za-z0-9._/-]+$')
+    fail_msg: La dernière release DeployOps n'a pas d'étiquette utilisable.
+
+- name: Résoudre le commit de la release DeployOps
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ deployops_github_repo }}/commits/{{ deployops_release.json.tag_name }}"
+    method: GET
+    headers:
+      Accept: application/vnd.github+json
+      X-GitHub-Api-Version: "2022-11-28"
+    status_code: 200
+    timeout: 30
+  register: deployops_commit
+  check_mode: false
+  changed_when: false
+
+- name: Vérifier le commit de la release DeployOps
+  ansible.builtin.assert:
+    that:
+      - deployops_commit.json.sha is match('^[0-9a-f]{40}$')
+    fail_msg: >-
+      Le commit de la release {{ deployops_release.json.tag_name }}
+      est illisible.
+
+- name: Retenir la release DeployOps et son commit
+  ansible.builtin.set_fact:
+    deployops_release_tag: "{{ deployops_release.json.tag_name }}"
+    deployops_version: "{{ deployops_commit.json.sha }}"
+
+- name: Télécharger et extraire la release DeployOps
+  when:
+    - not ansible_check_mode
+    - >-
+      (deployops_installed_commit.content | default('') | b64decode | trim)
+      != deployops_version or not deployops_dockerfile.stat.exists
+  block:
+    - name: Créer le cache de téléchargement DeployOps
+      ansible.builtin.file:
+        path: "{{ deployops_download_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Télécharger l'archive du commit de la release
+      ansible.builtin.get_url:
+        url: "https://codeload.github.com/{{ deployops_github_repo }}/tar.gz/{{ deployops_version }}"
+        dest: "{{ deployops_download_dir }}/{{ deployops_version }}.tar.gz"
+        owner: root
+        group: root
+        mode: "0644"
+        force: true
+        timeout: 180
+
+    - name: Lister l'archive de la release DeployOps
+      ansible.builtin.command:
+        argv:
+          - tar
+          - -tzf
+          - "{{ deployops_download_dir }}/{{ deployops_version }}.tar.gz"
+      register: deployops_archive_entries
+      changed_when: false
+
+    - name: Lire le répertoire racine de l'archive
+      ansible.builtin.set_fact:
+        deployops_archive_root: "{{ deployops_archive_entries.stdout_lines[0].split('/')[0] }}"
+
+    - name: Vérifier que l'archive ne contient qu'un répertoire
+      ansible.builtin.assert:
+        that:
+          - deployops_archive_entries.stdout_lines | length > 0
+          - deployops_archive_root is match('^[A-Za-z0-9._-]+$')
+          - >-
+            deployops_archive_entries.stdout_lines
+            | map('regex_replace', '/.*', '')
+            | unique | list == [deployops_archive_root]
+          - >-
+            deployops_archive_entries.stdout_lines
+            | select('search', '(^|/)\\.\\.(/|$)')
+            | list | length == 0
+        fail_msg: L'archive de la release DeployOps contient un chemin inattendu.
+
+    - name: Retirer le code DeployOps précédent
+      ansible.builtin.file:
+        path: "{{ deployops_source_dir }}"
+        state: absent
+
+    - name: Créer le répertoire du code DeployOps
+      ansible.builtin.file:
+        path: "{{ deployops_source_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extraire la release DeployOps
+      ansible.builtin.unarchive:
+        src: "{{ deployops_download_dir }}/{{ deployops_version }}.tar.gz"
+        dest: "{{ deployops_source_dir }}"
+        remote_src: true
+        owner: root
+        group: root
+        extra_opts:
+          - --strip-components=1
+
+    - name: Mémoriser le commit extrait
+      ansible.builtin.copy:
+        dest: "{{ deployops_commit_file }}"
+        content: "{{ deployops_version }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+# En --check, le code n'est lisible que s'il est déjà celui de la release.
 - name: Déterminer si le code de DeployOps est disponible
   ansible.builtin.set_fact:
     deployops_source_ready: >-
-      {{ not ansible_check_mode or
-         (deployops_source is not skipped and deployops_source is not changed) }}
+      {{ not ansible_check_mode or (
+         (deployops_installed_commit.content | default('') | b64decode | trim) == deployops_version
+         and deployops_dockerfile.stat.exists) }}
 
 - name: Vérifier si l'image de cette version existe déjà
   ansible.builtin.command:
@@ -78,6 +214,15 @@
   changed_when: false
   failed_when: false
   check_mode: false
+
+- name: Signaler le téléchargement DeployOps non simulé
+  ansible.builtin.debug:
+    msg: >-
+      La release {{ deployops_release_tag }} ({{ deployops_version[:12] }})
+      serait téléchargée en mode --check.
+  when:
+    - ansible_check_mode
+    - not (deployops_source_ready | bool)
 
 - name: Signaler les étapes DeployOps non simulables
   ansible.builtin.debug:
@@ -88,9 +233,9 @@
     - ansible_check_mode
     - deployops_image_inspect.rc != 0
 
-# Aucune image n'est publiée par DeployOps : elle est construite sur le
-# serveur depuis le code épinglé (équivalent de « make image »).
-- name: Construire l'image DeployOps {{ deployops_image }}
+# Aucune image n'est publiée : elle est construite sur le serveur depuis
+# le code de la release (équivalent de « make image »).
+- name: Construire l'image DeployOps de cette release
   ansible.builtin.command:
     argv:
       - docker

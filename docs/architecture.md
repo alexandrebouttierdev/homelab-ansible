@@ -89,7 +89,7 @@ Visiteur ─HTTPS─▶ Cloudflare (DNS, WAF, certificat)
 Frontières de responsabilité :
 
 - **Ansible** gère l’hôte, la sécurité, Docker, l’installation et la mise à
-  jour de DeployOps (version épinglée), MonoOps et CrowdSec.
+  jour de DeployOps (dernière release GitHub), MonoOps et CrowdSec.
 - **DeployOps** gère les applications : dépôts, builds (BuildKit rootless),
   déploiements, domaines, variables, et ses propres sauvegardes
   (`backup.sh`, planifié par Ansible). Ansible ne crée ni ne modifie les

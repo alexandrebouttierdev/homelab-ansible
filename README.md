@@ -54,7 +54,7 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 ### Frontières de responsabilité
 
 - **Ansible** : Debian, SSH, firewall, Docker Engine, installation et mise à
-  jour de DeployOps (version épinglée), CrowdSec, MonoOps et services natifs.
+  jour de DeployOps (dernière release GitHub), CrowdSec, MonoOps et services natifs.
 - **DeployOps** : déploiements applicatifs, conteneurs, bases PostgreSQL et API
   des applications, domaines (HTTPS par Cloudflare).
 - **Manuel (documenté)** : OPNsense ([Suricata](docs/suricata-opnsense.md),
@@ -160,7 +160,7 @@ Playbooks ciblés : `security.yml`, `docker.yml`, `deployops.yml`,
 `crowdsec.yml`, `monitoring.yml`, `cloudflare-tunnel.yml`, et
 `pre-reinstall-inventory.yml` (relevé en lecture seule avant réinstallation).
 
-Le rôle `deployops` construit l’image de DeployOps au commit épinglé,
+Le rôle `deployops` construit l’image de DeployOps depuis la dernière release GitHub,
 génère `/opt/deployops/.env` depuis le Vault et démarre la pile Compose
 (Traefik lié à `127.0.0.1`, publication par Cloudflare Tunnel). Créer ensuite
 l’administrateur : voir [DeployOps](docs/deployops.md).
@@ -210,7 +210,7 @@ d’exemple.
 | `ufw_enabled` | `true` | Pare-feu local |
 | `fail2ban_enabled` | `true` | Protection des tentatives SSH |
 | `docker_add_admin_user` | `false` | Évite d’accorder à `alex` l’accès root via Docker |
-| `deployops_enabled` | `true` | DeployOps, commit épinglé (`deployops_version`) |
+| `deployops_enabled` | `true` | DeployOps, dernière release GitHub |
 | `deployops_public_url` | `https://deploy.example.com` | **À définir** : nom publié dans le tunnel |
 | `crowdsec_enabled` | `true` | CrowdSec, détection (`crowdsec_simulation: true`) |
 | `crowdsec_firewall_bouncer_enabled` | `false` | Blocage nftables, après validation seulement |
