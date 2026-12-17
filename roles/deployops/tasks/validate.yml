@@ -1,15 +1,53 @@
 ---
-- name: Vérifier les paramètres de DeployOps
+- name: Vérifier le mode d'exposition de DeployOps
   ansible.builtin.assert:
     that:
       - docker_install | bool
+      - deployops_exposure in ['lan', 'cloudflare-tunnel']
+    fail_msg: >-
+      deployops_exposure doit être 'lan' ou 'cloudflare-tunnel'.
+      Le rôle homelab n'automatise pas le mode direct.
+
+- name: Vérifier l'URL publique de DeployOps en mode Cloudflare
+  ansible.builtin.assert:
+    that:
       - deployops_public_url is match('^https://[^/]+$')
       - "'example.com' not in deployops_public_url"
     fail_msg: >-
-      DeployOps exige Docker et une URL publique https://nom (sans chemin)
-      dans deployops_public_url (inventory/group_vars/all/main.yml).
+      En mode cloudflare-tunnel, deployops_public_url doit être une URL
+      HTTPS sans chemin, avec le nom publié dans le tunnel.
+  when: deployops_exposure == 'cloudflare-tunnel'
 
-- name: Vérifier les secrets de DeployOps dans vault.yml (voir docs/deployops.md)
+- name: Vérifier l'adresse et l'URL de DeployOps en mode LAN
+  ansible.builtin.assert:
+    that:
+      - deployops_lan_bind_addr is defined
+      - deployops_lan_bind_addr is match('^(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}$')
+      - deployops_public_url == 'http://' ~ deployops_lan_bind_addr
+    fail_msg: >-
+      En mode lan, définir deployops_lan_bind_addr avec l'adresse IPv4 réelle
+      du serveur sur le LAN et deployops_public_url à http://<cette-adresse>.
+  when: deployops_exposure == 'lan'
+
+- name: Lire la version de Docker Compose pour le mode LAN
+  ansible.builtin.command:
+    argv: [docker, compose, version, --short]
+  register: deployops_compose_version
+  changed_when: false
+  check_mode: false
+  when: deployops_exposure == 'lan'
+
+- name: Exiger Docker Compose 2.24.4 ou plus récent en mode LAN
+  ansible.builtin.assert:
+    that:
+      - deployops_compose_version.stdout | trim is version('2.24.4', '>=')
+    fail_msg: >-
+      Le mode LAN utilise !override dans compose.lan.yaml et exige Docker
+      Compose 2.24.4 ou plus récent. Version détectée :
+      {{ deployops_compose_version.stdout | trim }}.
+  when: deployops_exposure == 'lan'
+
+- name: Vérifier les secrets communs de DeployOps dans le Vault
   ansible.builtin.assert:
     that:
       - deployops_postgres_password is defined
@@ -19,6 +57,16 @@
       - "'REMPLACER' not in (deployops_postgres_password ~ deployops_redis_password)"
       - deployops_encryption_key is defined
       - deployops_encryption_key is match('^[A-Za-z0-9+/_-]{43}=?$')
+    fail_msg: >-
+      Définir dans inventory/group_vars/all/vault.yml les secrets
+      deployops_postgres_password et deployops_redis_password (16 caractères
+      au moins), ainsi que deployops_encryption_key (openssl rand -base64 32,
+      ou la clé d'origine pour une restauration). Voir docs/deployops.md.
+  no_log: true
+
+- name: Vérifier le jeton Cloudflare uniquement en mode tunnel
+  ansible.builtin.assert:
+    that:
       - deployops_cloudflare_tunnel_token is defined
       - deployops_cloudflare_tunnel_token | length > 20
       - "'REMPLACER' not in deployops_cloudflare_tunnel_token"
@@ -26,9 +74,7 @@
         not (cloudflared_enabled | bool) or
         deployops_cloudflare_tunnel_token != cloudflared_tunnel_token
     fail_msg: >-
-      Définir dans inventory/group_vars/all/vault.yml : deployops_postgres_password,
-      deployops_redis_password (16 caractères au moins),
-      deployops_encryption_key (openssl rand -base64 32, ou la clé d'origine
-      pour une restauration) et deployops_cloudflare_tunnel_token, distinct
-      du tunnel natif. Voir docs/deployops.md.
+      En mode cloudflare-tunnel, définir deployops_cloudflare_tunnel_token
+      dans le Vault. Il doit être distinct du jeton cloudflared natif.
+  when: deployops_exposure == 'cloudflare-tunnel'
   no_log: true
