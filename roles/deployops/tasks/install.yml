@@ -4,6 +4,10 @@
 - name: Vérifier les paramètres et les secrets de DeployOps
   ansible.builtin.import_tasks: validate.yml
 
+- name: Réinitialiser DeployOps uniquement sur demande explicite
+  ansible.builtin.import_tasks: reset.yml
+  when: deployops_reset | bool
+
 # BuildKit rootless (ADR-008 de DeployOps) exige les espaces de noms
 # utilisateur non privilégiés. Debian 13 les autorise par défaut ; ces deux
 # réglages ne sont posés que si le noyau les restreint (même logique que
