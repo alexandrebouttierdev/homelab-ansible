@@ -3,5 +3,8 @@
   hosts: homelab
   become: true
   roles:
+    - role: docker
+      tags: [docker]
+
     - role: deployops
       tags: [deployops]
