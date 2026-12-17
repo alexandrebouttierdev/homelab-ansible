@@ -110,6 +110,22 @@
     - monoops_enabled | bool
     - not ansible_check_mode or firewall_ufw_binary.stat.exists
 
+# En mode LAN, le port HTTP de Traefik est accessible uniquement
+# depuis le réseau d'administration. Le filtre DOCKER-USER autorise déjà
+# ce réseau et rejette les autres accès aux adresses privées.
+- name: Autoriser la console DeployOps en HTTP depuis le réseau d'administration
+  community.general.ufw:
+    rule: allow
+    port: "80"
+    proto: tcp
+    from_ip: "{{ admin_cidr }}"
+    comment: deployops-lan-http
+  when:
+    - ufw_enabled | bool
+    - deployops_enabled | bool
+    - deployops_exposure | default('cloudflare-tunnel') == 'lan'
+    - not ansible_check_mode or firewall_ufw_binary.stat.exists
+
 - name: Définir la politique entrante par défaut (deny)
   community.general.ufw:
     direction: incoming
