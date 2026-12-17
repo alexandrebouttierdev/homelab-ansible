@@ -1,0 +1,162 @@
+---
+# Réinitialisation destructive, opt-in et réservée au projet Compose DeployOps.
+# Les sauvegardes /var/backups/deployops et les volumes des applications
+# déployées (projets Compose distincts) ne sont jamais ciblés.
+- name: Exiger la double confirmation de réinitialisation DeployOps
+  ansible.builtin.assert:
+    that:
+      - deployops_reset | bool
+      - deployops_reset_confirm | default('') == 'DELETE_DEPLOYOPS_DATA'
+    fail_msg: >-
+      Réinitialisation refusée. Pour l'autoriser explicitement, définir
+      deployops_reset: true et deployops_reset_confirm: DELETE_DEPLOYOPS_DATA.
+
+- name: Vérifier les fichiers de l'installation à réinitialiser
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ deployops_install_dir }}/.env"
+    - "{{ deployops_install_dir }}/compose.yaml"
+    - "{{ deployops_install_dir }}/backup.sh"
+  register: deployops_reset_files
+
+- name: Refuser une réinitialisation sans installation Compose identifiable
+  ansible.builtin.assert:
+    that:
+      - deployops_reset_files.results | map(attribute='stat.exists') | select('equalto', true) | list | length == 3
+    fail_msg: >-
+      Réinitialisation refusée : .env, compose.yaml et backup.sh doivent
+      tous exister dans /opt/deployops. Aucun volume n'a été touché.
+
+- name: Vérifier la configuration et les volumes du projet Compose
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ deployops_install_dir }}"
+      - config
+      - --format
+      - json
+  register: deployops_reset_compose_config
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Autoriser uniquement les volumes nommés du projet DeployOps
+  ansible.builtin.assert:
+    that:
+      - (deployops_reset_compose_config.stdout | from_json).name == 'deployops'
+      - (deployops_reset_compose_config.stdout | from_json).volumes.keys() | sort == ['buildkit-cache', 'postgres-data', 'redis-data']
+      - >-
+        (deployops_reset_compose_config.stdout | from_json).volumes.values()
+        | selectattr('external', 'defined')
+        | selectattr('external')
+        | list | length == 0
+    fail_msg: >-
+      Réinitialisation refusée : la configuration Compose ne correspond pas
+      exactement au projet DeployOps et à ses trois volumes internes attendus.
+      Aucun volume n'a été supprimé.
+  no_log: true
+
+- name: Vérifier que PostgreSQL DeployOps tourne avant la sauvegarde
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ deployops_install_dir }}"
+      - ps
+      - --status
+      - running
+      - --services
+  register: deployops_reset_running
+  changed_when: false
+  check_mode: false
+
+- name: Exiger PostgreSQL actif pour sauvegarder avant réinitialisation
+  ansible.builtin.assert:
+    that:
+      - "'postgres' in deployops_reset_running.stdout_lines"
+    fail_msg: >-
+      Réinitialisation refusée : PostgreSQL DeployOps ne tourne pas.
+      Démarrer et vérifier l'installation, ou effectuer une sauvegarde
+      vérifiée manuellement avant de relancer la procédure.
+
+- name: Sauvegarder la base et les données propres à DeployOps avant suppression
+  ansible.builtin.command:
+    argv:
+      - "{{ deployops_install_dir }}/backup.sh"
+      - backup
+      - "{{ deployops_backup_dir }}"
+  environment:
+    DEPLOYOPS_BACKUP_KEEP: "{{ deployops_backup_keep | string }}"
+  register: deployops_reset_backup
+  changed_when: true
+  timeout: 1800
+  when: not ansible_check_mode
+
+- name: Vérifier que l'archive de sauvegarde existe
+  ansible.builtin.stat:
+    path: "{{ deployops_reset_backup.stdout | trim }}"
+  register: deployops_reset_backup_stat
+  when: not ansible_check_mode
+
+- name: Refuser la suppression si la sauvegarde n'a pas été créée
+  ansible.builtin.assert:
+    that:
+      - deployops_reset_backup_stat.stat.exists
+      - deployops_reset_backup_stat.stat.isreg
+      - deployops_reset_backup_stat.stat.size | int > 0
+    fail_msg: >-
+      Réinitialisation annulée : l'archive de sauvegarde n'existe pas ou est
+      vide. Les conteneurs, volumes et données n'ont pas été supprimés.
+  when: not ansible_check_mode
+
+- name: Arrêter le timer de sauvegarde pendant la réinitialisation
+  ansible.builtin.systemd_service:
+    name: deployops-backup.timer
+    state: stopped
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Arrêter uniquement les services et volumes du projet DeployOps
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ deployops_install_dir }}"
+      - down
+      - --volumes
+      - --remove-orphans
+  register: deployops_reset_down
+  changed_when: true
+  timeout: 300
+  when: not ansible_check_mode
+
+- name: Supprimer les fichiers et données propres à DeployOps
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ deployops_install_dir }}"
+    - "{{ deployops_data_dir }}"
+    - "{{ deployops_source_dir }}"
+    - "{{ deployops_download_dir }}"
+    - /etc/systemd/system/deployops-backup.service
+    - /etc/systemd/system/deployops-backup.timer
+  when: not ansible_check_mode
+
+- name: Recharger systemd après retrait des unités DeployOps
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Confirmer la réinitialisation des seules données DeployOps
+  ansible.builtin.debug:
+    msg: >-
+      DeployOps a été arrêté et réinitialisé. L'archive est conservée dans
+      {{ deployops_backup_dir }}. Les autres projets Docker et leurs volumes
+      n'ont pas été ciblés. L'installation propre va maintenant continuer.
+  when: not ansible_check_mode
