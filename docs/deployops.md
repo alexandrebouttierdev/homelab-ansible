@@ -1,157 +1,199 @@
-# DeployOps : installation, exploitation et mise à jour
+# DeployOps : installation, exploitation, mise à jour et réinitialisation
 
-[DeployOps](https://github.com/alexandrebouttierdev/deployops) remplace
-Coolify pour déployer les applications (dépôts Git, builds, domaines,
-HTTPS par Cloudflare). Il tourne en Docker Compose dans `/opt/deployops`,
-selon le guide amont `docs/installation/homelab-cloudflare-tunnel.md`, que
-le rôle `deployops` automatise sans en changer les fichiers.
+[DeployOps](https://github.com/alexandrebouttierdev/deployops) déploie les
+applications (dépôts Git, builds, domaines et routage) dans Docker Compose,
+sous `/opt/deployops`. Le rôle Ansible automatise l'installation, la
+configuration et les mises à jour, sans gérer les applications déployées.
 
-## 1. Ce que fait le rôle
+## 1. Modes d'exposition
 
-| Étape | Détail |
-| --- | --- |
-| Contrôles | Docker présent, URL publique en `https://` (refuse `example.com`), secrets du Vault présents et bien formés, jeton du tunnel distinct de celui du cloudflared natif |
-| Espaces de noms utilisateur | BuildKit rootless les exige ; un réglage sysctl (`/etc/sysctl.d/60-deployops-userns.conf`) n’est posé que si le noyau les restreint |
-| Code | archive de la dernière release GitHub, au commit exact de son étiquette, extraite dans `/usr/local/src/deployops` |
-| Image | `docker build` → `deployops:<12 premiers caractères du commit de la release>` (aucune image n’est publiée) ; sautée si l’image existe |
-| Sauvegarde avant mise à jour | `backup.sh backup` si la version change et que PostgreSQL tourne ; un échec arrête la mise à jour |
-| Fichiers | `compose.yaml`, `env.example`, `setup.sh`, `backup.sh` copiés tels quels ; `traefik.yaml` copié avec un seul ajout : l’en-tête `Cf-Connecting-Ip` dans le journal d’accès (pour CrowdSec) |
-| `.env` (`0600`) | généré depuis l’inventaire et le Vault, toutes les clés de `env.example` |
-| `setup.sh` | crée `/var/lib/deployops` (UID 10001), complète `.env` sans rien remplacer |
-| Démarrage | `docker compose up --detach --wait` (migrations comprises) |
-| Sauvegarde quotidienne | `deployops-backup.timer` (03:17) → `/var/backups/deployops`, 14 archives |
+Le rôle prend en charge deux modes mutuellement exclusifs :
 
-Le rôle ne crée **pas** l’administrateur, ni les applications, ni leurs
-domaines : cela se fait dans la console.
+| Mode | URL de la console | Traefik | Cloudflare |
+| --- | --- | --- | --- |
+| `cloudflare-tunnel` | `https://deploy.<domaine>` | ports liés à `127.0.0.1` | tunnel sortant, profil Compose `tunnel` |
+| `lan` | `http://<IPv4-du-serveur>` | HTTP sur l'IPv4 LAN, port 80 uniquement | aucun tunnel ni jeton requis |
 
-## 2. Préparer Cloudflare (manuel)
+Le mode `direct` de DeployOps n'est volontairement pas automatisé par ce
+rôle. Ne pas exposer le mode LAN sur Internet : il utilise HTTP sans
+certificat public et doit rester limité au réseau local de confiance.
 
-Suivre les étapes 2 et 3 du guide amont (`homelab-cloudflare-tunnel.md`) :
+## 2. Configuration
 
-1. Zone DNS du domaine gérée par Cloudflare, **Always Use HTTPS** activé.
-2. Zero Trust → Networks → Tunnels → **Create a tunnel** (type Cloudflared).
-   Copier le jeton ; **ne pas** installer le connecteur proposé (DeployOps le
-   fournit dans son Compose).
-3. Routes publiques du tunnel : `deploy.<domaine>` et, pour les
-   applications, `*.<domaine>` (avec l’enregistrement CNAME `*` proxifié),
-   service **HTTP** `http://deployops-traefik:80`.
+Les variables sont dans `inventory/group_vars/all/main.yml`. Le mode par
+défaut reste `cloudflare-tunnel` afin de ne pas changer implicitement
+l'exposition du serveur existant.
 
-Ce tunnel est propre à DeployOps. Le rôle natif `cloudflared`
-(`cloudflared_enabled`, désactivé) ne sert qu’à un autre tunnel, pour un
-service hors DeployOps : deux connecteurs ne doivent jamais partager un même
-jeton (le rôle le vérifie).
+### Mode LAN
 
-## 3. Variables
-
-`inventory/group_vars/all/main.yml` :
-
-| Variable | Valeur par défaut | Rôle |
-| --- | --- | --- |
-| `deployops_enabled` | `true` | installer DeployOps |
-| `deployops_public_url` | `https://deploy.example.com` | **à remplacer** par le nom publié dans le tunnel |
-| `deployops_http_port` / `deployops_https_port` | `127.0.0.1:80` / `127.0.0.1:443` | Traefik lié à la boucle locale |
-| `deployops_api_port` | `8080` | API locale (diagnostic) |
-| `deployops_buildkit_memory` / `_cpus` / `_keep_storage_mb` | `4g` / `2` / `10000` | limites du démon de build |
-| `deployops_edge_traefik_ip` / `deployops_edge_cloudflared_ip` | `172.31.250.10` / `.20` | adresses fixes de DeployOps |
-| `deployops_backup_timer_enabled` | `true` | sauvegarde quotidienne |
-| `deployops_backup_dir` / `_keep` / `_on_calendar` | `/var/backups/deployops` / `14` / `03:17` | |
-
-La version n’est pas une variable d’inventaire. Chaque exécution installe la
-dernière release GitHub de DeployOps, au commit exact de son étiquette.
-
-Vault (`ansible-vault edit inventory/group_vars/all/vault.yml`) :
+Renseigner l'adresse IPv4 réelle du Dell sur le LAN derrière OPNsense.
+Ne pas utiliser l'adresse d'une autre VM ou d'un autre hôte.
 
 ```yaml
-deployops_cloudflare_tunnel_token: "<jeton du tunnel>"
-deployops_postgres_password: "<openssl rand -hex 24>"
-deployops_redis_password: "<openssl rand -hex 24>"
-deployops_encryption_key: "<openssl rand -base64 32>"   # ou la clé d'origine
-deployops_encryption_previous_keys: ""
+deployops_exposure: lan
+deployops_lan_bind_addr: "10.0.10.20" # exemple : remplacer par l'IPv4 réelle
+deployops_public_url: "http://10.0.10.20"
 ```
 
-La **clé de chiffrement** protège les secrets stockés par DeployOps (jetons
-Git, variables secrètes des applications). Elle n’est jamais dans les
-archives de sauvegarde. La perdre rend ces secrets irrécupérables : en garder
-une copie hors du serveur, en plus du Vault.
+Le rôle génère les variables suivantes dans `/opt/deployops/.env` :
 
-## 4. Installation
+- `LAN_BIND_ADDR` : adresse d'écoute de Traefik ;
+- `HTTP_PORT=80` ;
+- `COMPOSE_FILE=/opt/deployops/compose.yaml:/opt/deployops/compose.lan.yaml`.
+
+Le fichier amont `compose.lan.yaml` remplace la publication des ports
+Traefik : seul le port HTTP 80 est lié à l'adresse LAN. Le port 443 n'est
+pas publié et le service `cloudflared` n'est pas activé.
+
+Le mode LAN exige Docker Compose **2.24.4 ou plus récent** (syntaxe
+`!override`). La validation Ansible vérifie la version avant toute
+installation ou mise à jour. Le pare-feu hôte autorise le port 80 uniquement
+depuis `admin_cidr`. Le filtre `DOCKER-USER` laisse passer ce réseau
+d'administration et bloque les autres accès aux adresses privées.
+
+L'accès est en HTTP : les identifiants et les sessions ne sont pas chiffrés
+sur le réseau. Utiliser uniquement sur un LAN de confiance et ne créer
+aucune redirection de port sur la box ou OPNsense.
+
+### Mode Cloudflare Tunnel
+
+```yaml
+deployops_exposure: cloudflare-tunnel
+deployops_public_url: "https://deploy.<domaine>"
+deployops_http_port: "127.0.0.1:80"
+deployops_https_port: "127.0.0.1:443"
+```
+
+Dans Cloudflare Zero Trust → Networks → Tunnels, créer un tunnel et
+renseigner son jeton dans le Vault :
+
+```yaml
+deployops_cloudflare_tunnel_token: "<jeton du tunnel DeployOps>"
+```
+
+Routes publiques : `deploy.<domaine>` et, si nécessaire, `*.<domaine>`,
+service HTTP `http://deployops-traefik:80`. Le connecteur est fourni par
+DeployOps ; ne pas installer un second connecteur avec le même jeton.
+
+Le rôle n'exige le jeton Cloudflare que dans ce mode. Il doit rester distinct
+du jeton du rôle `cloudflared` natif.
+
+## 3. Variables et secrets
+
+| Variable | Valeur / rôle |
+| --- | --- |
+| `deployops_enabled` | active l'installation |
+| `deployops_exposure` | `lan` ou `cloudflare-tunnel` |
+| `deployops_lan_bind_addr` | IPv4 réelle du serveur, obligatoire en LAN |
+| `deployops_public_url` | URL canonique correspondant au mode |
+| `deployops_http_port` / `deployops_https_port` | ports loopback en mode tunnel |
+| `deployops_api_port` | API locale de diagnostic, défaut 8080 |
+| `deployops_buildkit_memory` / `_cpus` / `_keep_storage_mb` | ressources BuildKit |
+| `deployops_backup_timer_enabled` | sauvegarde quotidienne |
+| `deployops_backup_dir` / `_keep` / `_on_calendar` | répertoire, rétention et horaire |
+
+Secrets dans `inventory/group_vars/all/vault.yml` :
+
+```yaml
+deployops_postgres_password: "<openssl rand -hex 24>"
+deployops_redis_password: "<openssl rand -hex 24>"
+deployops_encryption_key: "<openssl rand -base64 32>"
+deployops_encryption_previous_keys: ""
+# Requis seulement en mode cloudflare-tunnel :
+deployops_cloudflare_tunnel_token: "<jeton du tunnel>"
+```
+
+La clé de chiffrement protège les secrets stockés par DeployOps (jetons Git,
+variables secrètes des applications). Elle n'est jamais dans les archives
+de sauvegarde. La perdre rend ces secrets irrécupérables : conserver une
+copie hors du serveur, en plus du Vault. Ne jamais afficher ni versionner
+les valeurs du Vault.
+
+## 4. Installation et mise à jour
 
 ```bash
-ansible-playbook playbooks/site.yml --ask-become-pass --ask-vault-pass
-# ou seulement DeployOps :
 ansible-playbook playbooks/deployops.yml --ask-become-pass --ask-vault-pass
 ```
 
-Le premier build de l’image prend plusieurs minutes (téléchargement des
-modules Node et Go). Puis créer l’administrateur (commande du guide amont,
-mot de passe demandé deux fois, 12 caractères au moins) :
+Le rôle récupère la dernière release GitHub, résout le commit exact,
+construit l'image localement, copie les deux fichiers Compose et les scripts,
+génère `.env` (mode 0600), exécute `setup.sh`, puis démarre les services.
+Avant une mise à jour de version, il exécute `backup.sh backup` si PostgreSQL
+est actif ; une erreur de sauvegarde arrête la mise à jour.
+
+Créer ensuite l'administrateur depuis le répertoire d'installation :
 
 ```bash
 cd /opt/deployops
 sudo docker compose run --rm --no-deps api deployops-api create-admin --email <vous@domaine>
-sudo docker compose logs cloudflared   # « Registered tunnel connection »
 ```
 
-Ouvrir `https://deploy.<domaine>` ; le certificat est celui de Cloudflare.
+Ouvrir l'URL définie dans `deployops_public_url`. En mode tunnel, vérifier
+également le journal de `cloudflared` ; cette étape ne s'applique pas au LAN.
 
-## 5. Exploitation
+## 5. Exploitation et sauvegardes
 
 ```bash
 cd /opt/deployops
-sudo docker compose ps                     # 7 services, dont migrate terminé
-sudo docker compose logs --tail 50 api worker traefik cloudflared
-curl -fsS http://127.0.0.1:8080/ready      # API prête
+sudo docker compose ps
+sudo docker compose logs --tail 50 api worker traefik
+curl -fsS http://127.0.0.1:8080/ready
 systemctl list-timers deployops-backup.timer
 ```
 
-Diagnostic du tunnel : tableau « Diagnostic » du guide amont (jeton, route
-`http://deployops-traefik:80`, `DEPLOYOPS_PUBLIC_URL`).
+La sauvegarde quotidienne utilise `backup.sh` et conserve les archives dans
+`/var/backups/deployops`. Elle contient la base DeployOps, les rapports et
+les projets Compose de DeployOps, mais pas la clé de chiffrement ni les
+bases/volumes des applications déployées. Ces dernières nécessitent leurs
+propres sauvegardes.
 
-## 6. Mise à jour
+## 6. Réinitialisation complète de DeployOps
 
-Relancer `playbooks/deployops.yml`. Le rôle interroge la dernière release,
-puis le commit de son étiquette.
+La réinitialisation est désactivée par défaut. Elle est destructive : elle
+supprime la base PostgreSQL DeployOps, Redis, le cache BuildKit, les données
+dans `/var/lib/deployops` et les fichiers d'installation. Le rôle impose
+deux confirmations et vérifie avant suppression que le projet Compose est
+bien `deployops`, qu'il ne déclare que ses trois volumes internes attendus
+et qu'aucun volume n'est externe.
 
-1. Lire le changelog de DeployOps depuis la version en place.
-2. Si ce commit diffère de l’image installée et que PostgreSQL tourne,
-   `backup.sh` s’exécute avant toute copie. Un échec arrête la mise à jour.
-3. L’archive de ce commit est téléchargée, l’image
-   `deployops:<12 caractères>` est construite, les fichiers sont copiés,
-   `setup.sh` complète les nouvelles variables, puis `up --wait` applique
-   les migrations.
-4. Si `traefik.yaml` a changé de structure, le rôle s’arrête avec un message
-   explicite avant d’écrire la configuration Traefik : adapter la tâche
-   « Installer la configuration Traefik ».
+Avant la suppression, le rôle exécute `backup.sh backup` et vérifie que
+l'archive créée est présente et non vide. Si PostgreSQL ne tourne pas ou si
+la sauvegarde échoue, la réinitialisation s'arrête sans supprimer les
+volumes. Les archives dans `/var/backups/deployops` sont conservées.
 
-Retour arrière : restaurer l’archive prise avant la mise à jour. Les
-migrations ne s’annulent pas. L’image précédente est encore sur l’hôte. La
-prochaine exécution du rôle réinstalle la dernière release : la relancer
-une fois une release corrigée publiée. Pour rester sur l’image précédente
-en attendant, remettre son nom (`deployops:` suivi des 12 caractères du
-commit) dans `DEPLOYOPS_IMAGE` de `/opt/deployops/.env` et exécuter
-`docker compose up` sans relancer Ansible.
+Pour demander explicitement une réinitialisation :
 
-```bash
-cd /opt/deployops && sudo ./backup.sh restore /var/backups/deployops/deployops-<date>.tar.gz
+```yaml
+deployops_reset: true
+deployops_reset_confirm: "DELETE_DEPLOYOPS_DATA"
 ```
 
-## 7. Sauvegarde et restauration
+Puis lancer le playbook ciblé. Après son exécution, remettre immédiatement
+les deux variables à leurs valeurs sûres :
 
-Voir [`backup-restore.md`](backup-restore.md). En résumé : `backup.sh`
-sauvegarde la base, les rapports et les projets Compose de DeployOps, pas la
-clé ni les **données des applications déployées** (leurs volumes et bases),
-qui demandent leurs propres sauvegardes.
+```yaml
+deployops_reset: false
+deployops_reset_confirm: ""
+```
 
-## 8. Applications : PostgreSQL et API
+La procédure ne lance aucun `docker volume prune`, `docker system prune`
+ou suppression globale. Elle ne supprime que les volumes du projet Compose
+DeployOps vérifiés, ainsi que ses propres chemins. Les conteneurs, bases et
+volumes des projets applicatifs distincts ne sont pas ciblés. Les images
+Docker ne sont pas purgées.
 
-Les bases et API des applications sont déployées par DeployOps (Compose ou
-image), jamais par Ansible ni en paquets Debian. Ne pas publier leurs ports :
-elles sont servies par Traefik. Limites mémoire conseillées : PostgreSQL
-1–2 Gio, API Node ~512 Mio (`NODE_OPTIONS=--max-old-space-size=384`).
+## 7. Retour arrière
 
-## 9. Désinstallation
+Avant une mise à jour, l'archive créée par le rôle est conservée. Pour
+restaurer une sauvegarde DeployOps, utiliser le script amont :
 
-Non automatisée (données) : `sudo docker compose down` dans `/opt/deployops`
-arrête les services sans supprimer les volumes. Supprimer les volumes
-(`down --volumes`) ou `/var/lib/deployops` détruit la base : seulement après
-une sauvegarde vérifiée et un accord explicite.
+```bash
+cd /opt/deployops
+sudo ./backup.sh restore /var/backups/deployops/deployops-<date>.tar.gz
+```
+
+La restauration nécessite la clé de chiffrement d'origine (ou une clé
+précédente déclarée dans `DEPLOYOPS_ENCRYPTION_PREVIOUS_KEYS`). Une
+réinitialisation ne constitue pas une sauvegarde des données des
+applications : leurs bases et volumes sont hors du périmètre de
+`backup.sh`.
