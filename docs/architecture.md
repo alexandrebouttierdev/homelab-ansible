@@ -37,8 +37,10 @@ LAN ── Dell OptiPlex 3060 (Debian 13)
   session SSH d’Ansible ne provient pas de `admin_cidr`.
 - Le Dell a une adresse fixe (bail DHCP statique dans OPNsense ou adresse
   statique, voir [`installation-debian13.md`](installation-debian13.md)).
-- OPNsense n’ouvre **aucun port entrant** vers le Dell : la publication passe
-  par Cloudflare Tunnel (connexion sortante).
+- En mode `cloudflare-tunnel`, OPNsense n’ouvre **aucun port entrant** vers le Dell :
+  la publication passe par le tunnel sortant. En mode `lan`, Traefik publie
+  uniquement HTTP/80 sur l’IPv4 LAN du Dell ; UFW et `DOCKER-USER` limitent
+  l'accès au réseau `admin_cidr`. Aucun NAT ni redirection depuis Internet.
 - Unbound et Suricata tournent sur OPNsense uniquement :
   [`unbound-opnsense.md`](unbound-opnsense.md),
   [`suricata-opnsense.md`](suricata-opnsense.md). Ni AdGuard Home, ni Suricata,
@@ -65,8 +67,11 @@ Visiteur ─HTTPS─▶ Cloudflare (DNS, WAF, certificat)
 - HTTPS est terminé chez Cloudflare ; le tunnel transporte du HTTP vers
   Traefik. Traefik ne fait confiance aux en-têtes `X-Forwarded-*` que de
   l’adresse fixe de `cloudflared`.
-- Les ports 80/443 de Traefik sont liés à `127.0.0.1` : ni le LAN ni Internet
-  ne joignent Traefik directement.
+- En mode `cloudflare-tunnel`, les ports 80/443 de Traefik sont liés à
+  `127.0.0.1` : ni le LAN ni Internet ne joignent Traefik directement.
+- En mode `lan`, `compose.lan.yaml` remplace la publication des ports : seul
+  HTTP/80 écoute sur l'IPv4 LAN configurée. Aucun port 443 ni tunnel n'est
+  activé ; ce mode est réservé au réseau local de confiance.
 - Suricata, sur OPNsense, ne voit que du trafic chiffré sortant vers
   Cloudflare : il ne peut pas inspecter les requêtes HTTP du tunnel. La
   détection applicative est faite sur le Dell par CrowdSec, à partir du
@@ -108,7 +113,7 @@ Coolify de l’ancien système est décrit dans [`backup-restore.md`](backup-res
 | --- | --- | --- | --- |
 | 22 | `0.0.0.0` | SSH | UFW : `admin_cidr` |
 | 9090 | `0.0.0.0` | MonoOps | UFW : `admin_cidr` |
-| 80, 443 | `127.0.0.1` | Traefik (DeployOps) | tunnel et hôte seulement |
+| 80, 443 | `127.0.0.1` (tunnel) ou IPv4 LAN:80 (LAN) | Traefik (DeployOps) | tunnel/hôte, ou `admin_cidr` en LAN |
 | 8080 | `127.0.0.1` | API DeployOps (diagnostic) | hôte, tunnel SSH |
 | 8095 | `127.0.0.1` | API locale CrowdSec (déplacée depuis 8080) | hôte |
 | 6060 | `127.0.0.1` | métriques CrowdSec | hôte |
