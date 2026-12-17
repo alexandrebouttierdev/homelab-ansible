@@ -35,10 +35,15 @@ utilisé et ne doit pas être réinstallé à côté de DeployOps.
   connexion par clé.
 - Ne formatez pas de disque, ne déplacez pas de données et ne modifiez
   pas les chemins persistants sans vérification des dépendances et accord.
-- Ne publiez pas de ports entrants pour remplacer Cloudflare Tunnel.
+- N'ouvrez pas de ports entrants pour remplacer Cloudflare Tunnel. Seule
+  exception : le mode DeployOps `lan`, explicitement choisi dans l'inventaire,
+  publie HTTP/80 sur l'IPv4 LAN et limite l'accès à `admin_cidr` ; jamais de NAT
+  ou de redirection depuis Internet.
 - Ne touchez pas aux conteneurs applicatifs, à leurs bases PostgreSQL ou à
-  leurs volumes ; ne supprimez jamais une base ou un volume sans sauvegarde
-  vérifiée et accord explicite.
+  leurs volumes. La seule procédure de suppression autorisée est la
+  réinitialisation DeployOps explicitement confirmée, après sauvegarde
+  vérifiée et validation stricte du projet et de ses volumes ; elle ne doit
+  jamais utiliser `docker volume prune` ou `docker system prune`.
 - N’activez pas le blocage CrowdSec (`crowdsec_firewall_bouncer_enabled`,
   `crowdsec_simulation: false`) sans demande explicite.
 - N’inventez pas de variable, chemin ou commande de DeployOps : vérifiez-les
