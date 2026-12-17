@@ -1,25 +1,133 @@
+
 ---
 # ==============================================================================
-# MODÈLE DE SECRETS (ANSIBLE VAULT)
-# Copier puis chiffrer :
-#   cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
-#   ansible-vault encrypt inventory/group_vars/all/vault.yml
-# Garder une copie du Vault et de son mot de passe hors du serveur.
+# ANSIBLE VAULT — MODÈLE DE CONFIGURATION DES SECRETS
+# ==============================================================================
+#
+# INSTALLATION :
+#
+# 1. Copier ce fichier :
+#    cp inventory/group_vars/all/vault.yml.example \
+#       inventory/group_vars/all/vault.yml
+#
+# 2. Générer les secrets avec les commandes indiquées ci-dessous.
+#
+# 3. Remplacer toutes les valeurs "CHANGEME" par les valeurs générées.
+#
+# 4. Chiffrer le fichier :
+#    ansible-vault encrypt inventory/group_vars/all/vault.yml
+#
+# 5. Exécuter les playbooks avec :
+#    ansible-playbook -i inventory/hosts.yml playbook.yml --ask-vault-pass
+#
+# SÉCURITÉ :
+# - Ne jamais versionner vault.yml en clair.
+# - Ne jamais partager les secrets ou le mot de passe Ansible Vault.
+# - Conserver une sauvegarde du fichier chiffré et de son mot de passe
+#   dans un emplacement sécurisé, indépendant du serveur.
+# - Ne jamais régénérer une clé de chiffrement déjà utilisée sans prévoir
+#   une procédure de rotation ou de restauration.
+#
 # ==============================================================================
 
-# Token du tunnel Cloudflare natif (Zero Trust -> Networks -> Tunnels),
-# seulement si cloudflared_enabled: true. Jamais le même que celui de DeployOps.
-cloudflared_tunnel_token: "REMPLACER_PAR_LE_TOKEN_DU_TUNNEL"
 
-# --- DeployOps (docs/deployops.md)
-# Jeton du tunnel Cloudflare publiant la console et les applications.
-deployops_cloudflare_tunnel_token: "REMPLACER_PAR_LE_TOKEN_DU_TUNNEL_DEPLOYOPS"
-# Mots de passe internes : openssl rand -hex 24
-deployops_postgres_password: "REMPLACER"
-deployops_redis_password: "REMPLACER"
-# Clé de chiffrement des secrets (32 octets en base64) : openssl rand -base64 32
-# IRREMPLAÇABLE : sans elle, les secrets d'une sauvegarde sont perdus.
-# Pour une restauration, reprendre la clé d'origine.
-deployops_encryption_key: "REMPLACER"
-# Anciennes clés après une rotation (séparées par des virgules), sinon vide.
+# ==============================================================================
+# 1. CLOUDFLARED — TUNNEL CLOUDFLARE NATIF
+# ==============================================================================
+#
+# Utilisé uniquement si :
+#   cloudflared_enabled: true
+#
+# OÙ TROUVER LE TOKEN :
+#   Cloudflare Zero Trust
+#   -> Networks
+#   -> Tunnels
+#   -> Sélectionner le tunnel natif
+#   -> Copier le token
+#
+# IMPORTANT :
+# Ce token est réservé au tunnel Cloudflare natif.
+# Il doit être différent du token utilisé par DeployOps.
+#
+cloudflared_tunnel_token: "CHANGEME_CLOUDFLARED_TOKEN"
+
+
+# ==============================================================================
+# 2. DEPLOYOPS — TUNNEL CLOUDFLARE
+# ==============================================================================
+#
+# Publie la console DeployOps et les applications via un tunnel Cloudflare
+# dédié.
+#
+# OÙ TROUVER LE TOKEN :
+#   Cloudflare Zero Trust
+#   -> Networks
+#   -> Tunnels
+#   -> Sélectionner le tunnel DeployOps
+#   -> Copier le token
+#
+# IMPORTANT :
+# Ce tunnel doit être distinct du tunnel Cloudflared natif.
+#
+deployops_cloudflare_tunnel_token: "CHANGEME_DEPLOYOPS_CLOUDFLARE_TOKEN"
+
+
+# ==============================================================================
+# 3. DEPLOYOPS — MOTS DE PASSE INTERNES
+# ==============================================================================
+#
+# Ces mots de passe sont utilisés par les services internes de DeployOps.
+#
+# GÉNÉRATION :
+#   openssl rand -hex 24
+#
+# Chaque commande génère un secret aléatoire de 48 caractères hexadécimaux.
+#
+# RÈGLES :
+# - 16 caractères minimum.
+# - Utiliser des mots de passe différents.
+# - Ne jamais réutiliser un mot de passe personnel.
+#
+
+# Mot de passe de la base de données PostgreSQL.
+deployops_postgres_password: "CHANGEME_POSTGRES_PASSWORD"
+
+# Mot de passe du service Redis.
+deployops_redis_password: "CHANGEME_REDIS_PASSWORD"
+
+
+# ==============================================================================
+# 4. DEPLOYOPS — CLÉ DE CHIFFREMENT
+# ==============================================================================
+#
+# GÉNÉRATION :
+#   openssl rand -base64 32
+#
+# Génère une clé aléatoire de 32 octets encodée en Base64.
+#
+# CRITIQUE :
+# - Cette clé sert à chiffrer les secrets de DeployOps.
+# - Elle doit rester strictement confidentielle.
+# - Elle est indispensable pour restaurer les secrets depuis une sauvegarde.
+# - Ne jamais la modifier arbitrairement après le déploiement.
+# - Conserver une copie sécurisée de cette clé indépendamment du serveur.
+#
+# RESTAURATION :
+# Réutiliser impérativement la clé d'origine.
+#
+deployops_encryption_key: "CHANGEME_ENCRYPTION_KEY"
+
+
+# ==============================================================================
+# 5. DEPLOYOPS — ANCIENNES CLÉS DE CHIFFREMENT
+# ==============================================================================
+#
+# Utilisé uniquement lors d'une rotation de clé de chiffrement.
+#
+# Si aucune rotation n'a été effectuée, laisser cette valeur vide.
+#
+# En cas de rotation :
+# Renseigner les anciennes clés selon le format attendu par DeployOps,
+# séparées par des virgules.
+#
 deployops_encryption_previous_keys: ""

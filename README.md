@@ -86,16 +86,34 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 - accès SSH par clé à `alex` ;
 - collections Ansible requises par [`requirements.yml`](requirements.yml).
 
-### 2. Préparer Ansible (Fedora)
+### 2. Préparer Ansible (Ubuntu)
 
 ```bash
-sudo dnf install python3 python3-pip
+# Installer Python et ses dépendances
+sudo apt update
+sudo apt install -y python3-full python3-venv python3-pip
+
+# Créer l'environnement virtuel
+mkdir -p ~/.venvs
 python3 -m venv ~/.venvs/homelab-ansible
+
+# Activer l'environnement virtuel
 source ~/.venvs/homelab-ansible/bin/activate
+
+# Installer Ansible et les outils de validation
+python -m pip install --upgrade pip
 python -m pip install ansible-core ansible-lint yamllint
 
+# Accéder au projet
 cd /chemin/vers/homelab-ansible
+
+# Installer les collections Ansible
 ansible-galaxy collection install -r requirements.yml
+
+# Vérifier l'installation
+ansible --version
+ansible-lint --version
+yamllint --version
 ```
 
 ### 3. Préparer l’inventaire et la clé
@@ -109,8 +127,8 @@ La clé publique locale est lue depuis
 
 ```bash
 ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519
-ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@IP_DU_SERVEUR
-ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@IP_DU_SERVEUR
+ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@192.168.1.14
+ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@192.168.1.14
 ```
 
 Adapter aussi `inventory/group_vars/all/main.yml` (au moins `admin_cidr` et

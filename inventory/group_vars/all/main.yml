@@ -81,7 +81,7 @@ deployops_enabled: true
 # sur le serveur. Une release plus récente déclenche une sauvegarde, puis
 # la mise à jour.
 # URL publique de la console, publiée dans le tunnel Cloudflare (à définir).
-deployops_public_url: "https://deploy.example.com"
+deployops_public_url: "https://192.168.1.14"
 # Mode homelab : HTTPS par Cloudflare, aucun port entrant (ADR-016 DeployOps).
 # Traefik n'écoute que sur la boucle locale ; cloudflared le joint par le
 # réseau Docker edge.
