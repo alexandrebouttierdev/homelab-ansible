@@ -74,19 +74,25 @@ docker_lan_egress_allowed_cidrs: []
 # DeployOps : plateforme de déploiement des applications (Docker Compose)
 # https://github.com/alexandrebouttierdev/deployops
 # Secrets dans vault.yml : deployops_postgres_password,
-# deployops_redis_password, deployops_encryption_key,
-# deployops_cloudflare_tunnel_token.
+# deployops_redis_password, deployops_encryption_key et, uniquement en
+# cloudflare-tunnel, deployops_cloudflare_tunnel_token.
 deployops_enabled: true
-# Dernière release GitHub. Le rôle résout son commit et construit l'image
-# sur le serveur. Une release plus récente déclenche une sauvegarde, puis
-# la mise à jour.
-# URL publique de la console, publiée dans le tunnel Cloudflare (à définir).
-deployops_public_url: "https://192.168.1.14"
-# Mode homelab : HTTPS par Cloudflare, aucun port entrant (ADR-016 DeployOps).
-# Traefik n'écoute que sur la boucle locale ; cloudflared le joint par le
-# réseau Docker edge.
+# Deux modes pris en charge : lan (HTTP sur le réseau local) ou
+# cloudflare-tunnel (HTTPS public via tunnel sortant, sans port entrant).
+# Conserver cloudflare-tunnel par défaut pour ne pas modifier l'exposition
+# existante sans décision explicite.
+deployops_exposure: cloudflare-tunnel
+# En mode lan, renseigner l'IPv4 réelle du Dell sur le LAN derrière OPNsense.
+# Ne pas recopier l'adresse d'une VM ou d'un autre hôte.
+deployops_lan_bind_addr: ""
+# URL canonique : HTTPS avec le domaine Cloudflare, ou http://<IPv4 LAN>.
+deployops_public_url: "https://deploy.example.com"
+# En mode cloudflare-tunnel, Traefik reste lié à la boucle locale.
 deployops_http_port: "127.0.0.1:80"
 deployops_https_port: "127.0.0.1:443"
+# Réinitialisation destructive, désactivée par défaut. Voir docs/deployops.md.
+deployops_reset: false
+deployops_reset_confirm: ""
 # API locale (diagnostic, tunnel SSH), jamais publiée hors de la machine.
 deployops_api_port: 8080
 # Ressources du démon de build (valeurs par défaut de DeployOps).
