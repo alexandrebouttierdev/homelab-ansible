@@ -7,14 +7,16 @@ deployops_source_dir: /usr/local/src/deployops
 deployops_download_dir: /var/cache/deployops
 deployops_commit_file: /var/cache/deployops/commit
 deployops_data_dir: /var/lib/deployops
+deployops_backup_dir: /var/backups/deployops
 # deployops_version est le commit de la dernière release, posé par le rôle.
 deployops_image: "deployops:{{ deployops_version[:12] }}"
 # Sous-réseau edge et plage des adresses dynamiques (valeurs de DeployOps).
 deployops_edge_subnet: 172.31.250.0/24
 deployops_edge_ip_range: 172.31.250.128/25
-# Fichiers de deploy/ copiés tels quels dans le répertoire d'installation.
+# Fichiers amont copiés dans le répertoire d'installation.
 deployops_files:
   - {src: deploy/compose/compose.yaml, dest: compose.yaml, mode: "0644"}
+  - {src: deploy/compose/compose.lan.yaml, dest: compose.lan.yaml, mode: "0644"}
   - {src: deploy/compose/env.example, dest: env.example, mode: "0644"}
   - {src: deploy/compose/setup.sh, dest: setup.sh, mode: "0755"}
   - {src: deploy/backup.sh, dest: backup.sh, mode: "0755"}
