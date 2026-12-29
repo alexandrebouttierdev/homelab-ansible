@@ -49,7 +49,6 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 
 <p align="center">
   <a href="docs/network-guide.md"><strong>Architecture réseau v4 — Sophos SG135 Rev.3 · OPNsense · TL-SG108E · VLAN 10/20/30/40 · Proxmox · Debian 13 VM</strong></a><br>
-  <a href="docs/network-guide-v4.html">Guide réseau HTML complet (v4)</a>
 </p>
 
 ### Frontières de responsabilité
