@@ -1,123 +1,116 @@
-# Installation de Debian 13 minimale et premier provisionnement
+# Installation de Debian 13 dans la VM de production Proxmox
 
-Procédure complète pour réinstaller le Dell OptiPlex 3060, de la clé USB au
-serveur validé. Les étapes 1 à 4 sont **manuelles** : Ansible ne peut ni
-installer Debian, ni configurer le premier accès réseau, ni créer le premier
-compte joignable.
+Cette procédure installe Debian 13 (Trixie) dans la VM de production
+hébergée sur le Fujitsu PRIMERGY TX2540 M1. Le réseau de référence est
+défini dans le [guide réseau v4](network-guide.md).
 
-Avant de commencer : sauvegardes de l’ancien système faites **et vérifiées**
-([`backup-restore.md`](backup-restore.md), section 1), et banc de test
-VirtualBox validé ([`security-testing.md`](security-testing.md)).
+Ansible ne configure pas Proxmox, OPNsense ni le TL-SG108E. Ces éléments
+doivent être opérationnels avant le provisionnement de Debian.
 
----
+## 0. Prérequis réseau
 
-## 0. Réseau : OPNsense d’abord
+- OPNsense sur le Sophos SG135 Rev.3 est configuré avec les VLAN 10, 20, 30 et 40.
+- Le port 2 du TL-SG108E est un trunk limité aux VLAN 10 et 30 tagués.
+- Le bridge Proxmox est VLAN-aware.
+- La VM Debian est connectée au VLAN 30.
+- Le PC d'administration dispose de la réservation DHCP 10.0.20.10.
+- OPNsense autorise 10.0.20.10 vers 10.0.30.10 en TCP/22.
+- La résolution DNS Unbound fonctionne depuis les VLAN concernés.
 
-1. OPNsense (Sophos SG 135) en place, WAN derrière la Livebox (DMZ de la
-   Livebox vers l’adresse WAN d’OPNsense).
-2. LAN d’OPNsense sur un sous-réseau **différent** de `192.168.1.0/24`
-   (réseau de la Livebox), par exemple `192.168.10.0/24`.
-3. Unbound actif ([`unbound-opnsense.md`](unbound-opnsense.md)) ; Suricata en
-   mode IDS ([`suricata-opnsense.md`](suricata-opnsense.md)).
-4. Choisir l’adresse fixe du Dell, par exemple `192.168.10.17`, et noter
-   l’adresse du poste d’administration.
+Ne pas appliquer les changements de VLAN à distance sans accès console de
+secours. Vérifier que le WAN Livebox ne chevauche pas les réseaux
+10.0.10.0/24 à 10.0.40.0/24.
 
-## 1. BIOS du Dell
+## 1. Créer la VM Debian dans Proxmox
 
-- **SATA Operation : AHCI** (le mode « RAID On » peut masquer le SSD NVMe à
-  l’installateur Linux).
-- Secure Boot : peut rester actif (Debian démarre avec `shim` signé).
-- **AC Recovery : Power On** (redémarrage après coupure de courant), Deep
-  Sleep et Wake-on-LAN selon le besoin ; pas de mise en veille.
-- Démarrage USB autorisé pour l’installation.
+Créer une VM dédiée à la production sur le Fujitsu TX2540 M1.
 
-## 2. Installation de Debian 13
+- OS : Debian 13 (Trixie), installation minimale.
+- Réseau : bridge VLAN-aware, tag VLAN 30.
+- Adresse IP : 10.0.30.10/24.
+- Passerelle : 10.0.30.1.
+- DNS : 10.0.30.1 (Unbound sur OPNsense).
+- Nom d'hôte conseillé : debian.
+- Compte administrateur : alex.
+- Activer le serveur SSH ; ne pas installer d'environnement de bureau.
 
-1. Télécharger l’image `debian-13.x.y-amd64-netinst.iso` depuis
-   `https://www.debian.org/CD/netinst/`, vérifier `SHA512SUMS` et sa signature,
-   puis l’écrire sur une clé USB.
-2. Installation classique (pas graphique obligatoire) :
-   - langue français, clavier français, fuseau Europe/Paris ;
-   - nom d’hôte au choix (exemple `optiplex`), domaine vide ou local ;
-   - **mot de passe root défini** (utilisé une seule fois par le bootstrap
-     Ansible, via `su`) ;
-   - utilisateur **`alex`** avec un mot de passe solide (mot de passe sudo
-     ensuite) ;
-   - partitionnement : « assisté, utiliser **le disque NVMe entier** »
-     (avec ou sans LVM). **Ne pas toucher au HDD 1 To** : Ansible ne formate
-     aucun disque et le HDD se prépare à la main plus tard.
-3. Sélection des logiciels : décocher l’environnement de bureau et
-   « utilitaires usuels du système » ; cocher **uniquement « serveur SSH »**.
-   Une Debian minimale sans `python3` ni `sudo` est le cas prévu : le
-   bootstrap les installe.
-4. Redémarrer sur le disque.
+Les ressources CPU, RAM et stockage sont définies dans Proxmox. Le choix
+initial de RAM et de vCPU doit être validé par la charge réelle des services.
+Ne pas confondre l'adresse Proxmox 10.0.10.10 (VLAN 10) avec l'adresse
+Debian 10.0.30.10 (VLAN 30).
 
-## 3. Réseau du Dell
+## 2. Installer Debian 13
 
-Deux options ; la première évite de toucher au fichier réseau du serveur.
+1. Télécharger l'image netinst Debian 13 depuis https://www.debian.org/CD/netinst/ et vérifier son empreinte et sa signature.
+2. Démarrer la VM sur l'ISO.
+3. Partitionner le disque virtuel prévu pour Debian.
+4. Définir un mot de passe root temporaire pour le bootstrap initial.
+5. Créer l'utilisateur alex avec un mot de passe solide.
+6. Sélectionner uniquement le serveur SSH et les utilitaires nécessaires.
+7. Terminer l'installation et redémarrer sur le disque virtuel.
 
-**Option A (recommandée) — bail DHCP statique dans OPNsense** : Services →
-DHCPv4 → LAN → ajouter un mappage statique pour l’adresse MAC du Dell
-(`ip -br link` sur la console) vers `192.168.10.17`. Puis sur le Dell :
-`systemctl restart networking` ou redémarrer.
-
-**Option B — adresse statique sur Debian** (`/etc/network/interfaces`,
-ifupdown, utilisé par l’installateur) :
-
-```text
-auto enp1s0
-iface enp1s0 inet static
-    address 192.168.10.17/24
-    gateway 192.168.10.1
-    dns-nameservers 192.168.10.1
-```
-
-(nom d’interface à relever avec `ip -br link` ; `dns-nameservers` nécessite
-`resolvconf`, sinon écrire `nameserver 192.168.10.1` dans
-`/etc/resolv.conf`). Appliquer **depuis la console physique**, pas en SSH.
-
-Contrôles sur la console : `ip -br address`, `ip route`, `ping -c3 deb.debian.org`.
-
-## 4. SSH et clé de l’administrateur
-
-Depuis le poste d’administration :
+## 3. Vérifier le réseau depuis la console de la VM
 
 ```bash
-ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519      # si la clé n'existe pas
-ssh-keygen -R 192.168.10.17                                # ancienne empreinte du serveur
-ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@192.168.10.17
-ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@192.168.10.17 'echo OK clé'
+ip -br address
+ip route
+resolvectl status
+ping -c 3 10.0.30.1
+ping -c 3 deb.debian.org
 ```
 
-La dernière commande **doit** afficher `OK clé` : c’est la vérification
-indépendante de la connexion par clé, préalable au durcissement SSH
-(`ssh_hardening_enabled: true` désactive l’authentification par mot de passe).
+La VM doit avoir 10.0.30.10/24, une route par défaut via 10.0.30.1 et
+utiliser Unbound sur OPNsense. Si l'adresse est configurée en DHCP, créer
+une réservation dans OPNsense ; sinon configurer une adresse statique selon
+le gestionnaire réseau effectivement installé.
 
-## 5. Poste de contrôle Ansible
+## 4. Installer et tester la clé SSH
+
+Depuis le PC d'administration (10.0.20.10) :
 
 ```bash
+ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519
+ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@10.0.30.10
+ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@10.0.30.10 'echo OK clé'
+```
+
+La dernière commande doit réussir dans une nouvelle session avant d'activer
+le durcissement SSH. Garder un accès console Proxmox en secours.
+
+## 5. Préparer le poste de contrôle Ansible
+
+Sur le poste d'administration Ubuntu :
+
+```bash
+sudo apt update
+sudo apt install -y python3-full python3-venv python3-pip
+mkdir -p ~/.venvs
 python3 -m venv ~/.venvs/homelab-ansible
 source ~/.venvs/homelab-ansible/bin/activate
+python -m pip install --upgrade pip
 python -m pip install ansible-core ansible-lint yamllint
 cd /chemin/vers/homelab-ansible
 ansible-galaxy collection install -r requirements.yml
 ./scripts/static-checks.sh
 ```
 
-## 6. Inventaire et Vault
+## 6. Inventaire et variables
 
-`inventory/hosts.yml` : `ansible_host: "192.168.10.17"`.
+L'inventaire versionné cible la VM Debian : `10.0.30.10`.
 
-`inventory/group_vars/all/main.yml` (valeurs à adapter) :
-
-| Variable | Exemple | Pourquoi |
+| Variable | Valeur de référence | Usage |
 | --- | --- | --- |
-| `admin_cidr` | `192.168.10.0/24` | SSH et MonoOps autorisés ; **le rôle firewall refuse d’activer UFW si la session d’Ansible n’en vient pas** |
-| `fail2ban_ignoreip` | `127.0.0.1/8 ::1 192.168.10.20` | facultatif : ne jamais bannir le poste d’administration |
-| `crowdsec_allowlist_cidrs` | `["192.168.10.20/32"]` | requis avant tout passage de CrowdSec en blocage |
-| `deployops_public_url` | `https://deploy.mondomaine.fr` | nom publié dans le tunnel |
+| `admin_cidr` | `10.0.20.10/32` | Autoriser uniquement le PC d'administration |
+| `fail2ban_ignoreip` | `127.0.0.1/8 ::1 10.0.20.10` | Ne pas bannir le poste d'administration |
+| `crowdsec_allowlist_cidrs` | `["10.0.20.10/32"]` | Protéger l'administration avant le passage en blocage |
+| `deployops_public_url` | URL publique réelle | À renseigner avant le préflight |
+| `deployops_lan_bind_addr` | vide par défaut | Renseigner seulement en mode LAN |
 
-Vault :
+Ne pas élargir `admin_cidr` à tout le VLAN 20 : Xbox et Apple TV partagent
+ce réseau avec le PC. Les règles OPNsense doivent autoriser les flux
+nécessaires depuis 10.0.20.10 vers 10.0.30.10.
+
+Créer le Vault sans commiter de secrets :
 
 ```bash
 cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
@@ -125,55 +118,35 @@ ansible-vault encrypt inventory/group_vars/all/vault.yml
 ansible-vault edit inventory/group_vars/all/vault.yml
 ```
 
-Renseigner `deployops_cloudflare_tunnel_token` (tunnel créé selon
-[`deployops.md`](deployops.md#2-préparer-cloudflare-manuel)),
-`deployops_postgres_password`, `deployops_redis_password`
-(`openssl rand -hex 24`), `deployops_encryption_key`
-(`openssl rand -base64 32`, ou la clé d’origine pour restaurer une
-sauvegarde DeployOps). Copier la clé dans le gestionnaire de mots de passe.
+Renseigner les secrets DeployOps requis et conserver la clé de chiffrement
+hors du serveur dans un gestionnaire de mots de passe.
 
-## 7. Provisionnement
+## 7. Premier provisionnement
 
-Garder **une session SSH ouverte** sur le Dell pendant toute la suite.
+Depuis le poste d'administration, vérifier d'abord l'accès SSH :
 
 ```bash
+ansible homelab -m ping
 ./scripts/first-run.sh
-#   mot de passe du Vault (une seule fois), puis :
-#   1. bootstrap (BECOME password : root)  → python3, sudo, alex dans « sudo »
-#   2. site.yml (BECOME password : alex)   → préflight, tous les rôles, verify
+ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass
 ```
 
-Le préflight s’arrête avant toute modification si `deployops_public_url` ou un
-secret du Vault a gardé sa valeur d’exemple. Après un arrêt, corriger puis
-relancer le script.
-
-Ordre des rôles : base, compte, AppArmor, SSH, UFW, Fail2ban, sysctl, swap,
-Docker (+ filtre `DOCKER-USER`), DeployOps, MonoOps, CrowdSec, cloudflared
-natif (désactivé), vérifications. Le premier build de DeployOps prend
-plusieurs minutes.
-
-Après le durcissement SSH, ouvrir une **nouvelle** session depuis le poste
-d’administration avant de fermer l’ancienne.
+Le préflight doit confirmer Debian 13, l'accès root, les ports distincts,
+l'espace disque et les paramètres requis. Conserver une session SSH et la
+console Proxmox disponibles pendant les changements de sécurité.
 
 ## 8. Après le provisionnement
 
-1. Relancer `playbooks/site.yml` : le second passage doit indiquer
-   `changed=0`.
-2. Créer l’administrateur DeployOps et vérifier le tunnel
-   ([`deployops.md`](deployops.md#4-installation)).
-3. MonoOps : `http://192.168.10.17:9090`, changer le mot de passe `admin`,
-   activer TOTP ([`monoops.md`](monoops.md#2-première-connexion)).
-4. Restaurer les applications et leurs données
-   ([`backup-restore.md`](backup-restore.md#2-après-la-réinstallation)).
-5. Redémarrer le Dell (`sudo systemctl reboot`) puis
-   `ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass` :
-   services actifs, filtre `DOCKER-USER`, DeployOps, MonoOps, CrowdSec.
-6. Démarrer la période d’observation de CrowdSec ([`crowdsec.md`](crowdsec.md#5-exploitation)).
+- Vérifier SSH, UFW, Fail2ban, AppArmor, Docker, DeployOps, MonoOps et CrowdSec.
+- Vérifier que SSH et MonoOps ne sont accessibles que depuis 10.0.20.10.
+- Vérifier que Traefik et l'API restent liés à loopback en mode tunnel.
+- Vérifier que PostgreSQL et Redis ne sont pas publiés.
+- Vérifier les sauvegardes DeployOps et les sauvegardes hôte.
+- Garder CrowdSec en simulation pendant la période d'observation.
+- Vérifier séparément les sauvegardes Proxmox de la VM.
 
-## 9. En cas de problème
+## 9. Récupération
 
-- Perte d’accès SSH : console physique, puis [`RECOVERY.md`](RECOVERY.md).
-- Le rôle firewall s’arrête sur « hors de admin_cidr » : corriger
-  `admin_cidr`, rien n’a été modifié dans UFW.
-- Le préflight refuse les ports : `deployops_api_port`, `monoops_port` et
-  `crowdsec_lapi_port` doivent être distincts.
+En cas de perte d'accès réseau, utiliser la console Proxmox pour inspecter
+l'adresse, la route, SSH et UFW. Ne pas désactiver durablement le pare-feu
+sans comprendre la règle fautive. Voir aussi [RECOVERY.md](RECOVERY.md).
