@@ -9,7 +9,7 @@ Les règles d’exploitation (secrets, SSH, sudo) sont dans
 | # | Couche | Où | Voit | Ne voit pas / limite |
 | --- | --- | --- | --- | --- |
 | 1 | Cloudflare (DNS, WAF, Bot Fight, Access) | Cloudflare | requêtes HTTP en clair (termine HTTPS) | trafic non publié par le tunnel |
-| 2 | Livebox | box | — (DMZ vers OPNsense) | — |
+| 2 | Livebox Sosh | Routeur WAN | Fournit l'accès FTTH et une adresse DHCP au WAN OPNsense | Double NAT possible ; pas de bridge présumé |
 | 3 | OPNsense : pare-feu, NAT | Sophos SG 135 | tout le trafic WAN↔LAN | contenu chiffré |
 | 4 | Suricata (IDS) | OPNsense, interface WAN | entêtes, DNS, TLS SNI, trafic en clair | contenu du tunnel Cloudflare (chiffré) |
 | 5 | Unbound (DNS résolveur) | OPNsense | requêtes DNS du LAN | — |
@@ -24,7 +24,7 @@ Aucun port entrant n’est ouvert sur OPNsense pour les applications : tout
 passe par Cloudflare Tunnel. Ne jamais publier de port pour remplacer le
 tunnel.
 
-## 2. Exposition réelle du VM Debian
+## 2. Exposition réelle de la VM Debian
 
 - **LAN (`admin_cidr`)** : SSH `22`, MonoOps `9090`. Rien d’autre.
 - **Hôte seulement (`127.0.0.1`)** : Traefik `80/443`, API DeployOps `8080`,
