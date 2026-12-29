@@ -43,7 +43,7 @@ fail2ban_enabled: true
 # Réseaux exclus de Fail2ban (évite de se bannir depuis le LAN d'admin)
 fail2ban_ignoreip: "127.0.0.1/8 ::1 10.0.20.10"
 
-# Mémoire & Swap (16 Go RAM + PostgreSQL + NestJS)
+# Mémoire & Swap (VM Debian de production ; ressources gérées par Proxmox)
 swap_enabled: true
 swap_file_path: /swapfile
 swap_file_size_mb: 2048
