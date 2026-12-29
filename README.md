@@ -23,7 +23,7 @@
 ## À propos
 
 `homelab-ansible` automatise la configuration système d’un homelab sous
-**Debian 13 (Trixie)**. Le projet vise une infrastructure simple à comprendre,
+**Debian 13 (Trixie)**, exécutée dans une VM Proxmox sur le Fujitsu TX2540 M1. Le projet vise une infrastructure simple à comprendre,
 reproductible et adaptée aux ressources limitées d’un serveur personnel.
 
 Ansible prépare l’hôte, installe et met à jour
@@ -48,7 +48,8 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 ## 🏗️ Architecture
 
 <p align="center">
-  <img src="docs/images/homelab-architecture.svg" alt="Schéma du homelab : Internet passe par la Livebox, OPNsense (Suricata, Unbound) et le switch TP-Link vers le poste d’administration et un Dell OptiPlex 3060 sous Debian 13 (Intel Core i5-8500, 16 Go RAM, SSD NVMe 256 Go, HDD 1 To), avec MonoOps, CrowdSec, Docker, DeployOps, PostgreSQL, Cloudflare Tunnel et sauvegardes." width="100%">
+  <a href="docs/network-guide.md"><strong>Architecture réseau v4 — Sophos SG135 Rev.3 · OPNsense · TL-SG108E · VLAN 10/20/30/40 · Proxmox · Debian 13 VM</strong></a><br>
+  <a href="docs/network-guide-v4.html">Guide réseau HTML complet (v4)</a>
 </p>
 
 ### Frontières de responsabilité
@@ -127,8 +128,8 @@ La clé publique locale est lue depuis
 
 ```bash
 ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519
-ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@192.168.1.14
-ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@192.168.1.14
+ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@10.0.30.10
+ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@10.0.30.10
 ```
 
 Adapter aussi `inventory/group_vars/all/main.yml` (au moins `admin_cidr` et
@@ -184,7 +185,7 @@ génère `/opt/deployops/.env` depuis le Vault et démarre la pile Compose
 l’administrateur : voir [DeployOps](docs/deployops.md).
 
 MonoOps est installé avec le site (port `9090`, le `8080` étant l’API
-DeployOps). Dès le déploiement, ouvrez `http://IP_LOCALE_SERVEUR:9090` depuis
+DeployOps). Dès le déploiement, ouvrez `http://10.0.30.10:9090` depuis
 le réseau d’administration : le compte initial est `admin` / `admin` et
 l’interface impose aussitôt un nouveau mot de passe. Voir
 [MonoOps](docs/monoops.md).
@@ -259,8 +260,9 @@ Pour lancer les mêmes contrôles localement :
 
 | Guide | Contenu |
 | --- | --- |
-| [Installation Debian 13](docs/installation-debian13.md) | Étapes manuelles et procédure complète de provisionnement du Dell |
-| [Architecture](docs/architecture.md) | Réseau, composants, ports et frontières de responsabilité |
+| [Installation Debian 13](docs/installation-debian13.md) | Installation de Debian 13 dans la VM de production Proxmox |
+| [Architecture](docs/architecture.md) | Architecture physique et virtuelle, VLAN, composants et frontières de responsabilité |
+| [Guide réseau v4](docs/network-guide.md) | Plan réseau de référence : Sophos, TL-SG108E, VLAN, IP, Proxmox, firewall et DNS |
 | [Architecture de sécurité](docs/security-architecture.md) | Défense en profondeur, de Cloudflare à AppArmor |
 | [Sécurité](docs/SECURITY.md) | Règles : SSH, firewall, Docker, secrets, privilèges |
 | [Docker](docs/docker.md) | Installation, démon, réseaux, ports, filtre `DOCKER-USER` |
