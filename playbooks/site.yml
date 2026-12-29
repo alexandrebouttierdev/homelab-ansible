@@ -2,7 +2,7 @@
 - name: Chargement obligatoire des vérifications préalables
   ansible.builtin.import_playbook: preflight.yml
 
-- name: Provisionnement complet du serveur Debian 13 (Dell OptiPlex 3060)
+- name: Provisionnement de la VM Debian 13 de production (Proxmox / Fujitsu TX2540 M1)
   hosts: homelab
   become: true
   roles:
