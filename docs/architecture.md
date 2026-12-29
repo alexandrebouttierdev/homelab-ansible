@@ -1,157 +1,122 @@
 # Architecture technique et choix de conception
 
-Serveur cible : **Dell OptiPlex 3060** (Intel Core i5-8500, 16 Go de RAM,
-SSD NVMe 256 Go, HDD 1 To prévu pour les données et sauvegardes), avec
-**Debian 13 (Trixie) minimale installée directement sur le matériel**.
-Ces caractéristiques sont celles du dépôt : le préflight affiche le matériel
-réel, qui fait foi.
+## 1. Matériel et architecture réseau
 
-Le contrôleur Ansible est le poste d’administration. Les décisions de la
-migration Debian 13 / DeployOps / CrowdSec sont justifiées dans
-[`audit-migration-debian13.md`](audit-migration-debian13.md) ; la sécurité en
-profondeur est détaillée dans [`security-architecture.md`](security-architecture.md).
+Le pare-feu est un **Sophos SG135 Rev.3 dédié à OPNsense**. Le switch est un
+**TP-Link TL-SG108E**. Le serveur **Fujitsu PRIMERGY TX2540 M1** héberge
+Proxmox VE ; la production Ansible s'exécute dans une VM Debian 13.
 
----
+La topologie, les ports, les VLAN, les adresses, les règles de filtrage et les
+tests de mise en service sont définis dans le
+[Guide réseau OPNsense & TL-SG108E v4](network-architecture.md). Ce guide est
+la référence réseau du dépôt.
 
-## 1. Réseau physique
+Résumé des réseaux :
 
-```text
-Internet
-   │
-Livebox Sosh (DMZ vers l’interface WAN d’OPNsense)
-   │
-OPNsense — Sophos SG 135 Rev.3
-   │   pare-feu, NAT, DHCP, Unbound (DNS), Suricata (IDS)
-   │
-TP-Link TL-SG108E (switch)
-   │
-LAN ── Dell OptiPlex 3060 (Debian 13)
-   └── poste d’administration
-```
+| VLAN | Usage | Réseau | Passerelle |
+| --- | --- | --- | --- |
+| 10 | ADMIN | 10.0.10.0/24 | 10.0.10.1 |
+| 20 | PERSONNEL | 10.0.20.0/24 | 10.0.20.1 |
+| 30 | SERVEURS | 10.0.30.0/24 | 10.0.30.1 |
+| 40 | INVITÉS | 10.0.40.0/24 | 10.0.40.1 |
 
-- Le LAN derrière OPNsense **doit utiliser un sous-réseau différent** de celui
-  de la Livebox (`192.168.1.0/24`), sinon le routage échoue. Quand le plan
-  d’adressage change, mettre à jour `ansible_host` (`inventory/hosts.yml`),
-  `admin_cidr` et `fail2ban_ignoreip` (`inventory/group_vars/all/main.yml`)
-  **avant** le provisionnement : le rôle `firewall` refuse d’activer UFW si la
-  session SSH d’Ansible ne provient pas de `admin_cidr`.
-- Le Dell a une adresse fixe (bail DHCP statique dans OPNsense ou adresse
-  statique, voir [`installation-debian13.md`](installation-debian13.md)).
-- En mode `cloudflare-tunnel`, OPNsense n’ouvre **aucun port entrant** vers le Dell :
-  la publication passe par le tunnel sortant. En mode `lan`, Traefik publie
-  uniquement HTTP/80 sur l’IPv4 LAN du Dell ; UFW et `DOCKER-USER` limitent
-  l'accès au réseau `admin_cidr`. Aucun NAT ni redirection depuis Internet.
-- Unbound et Suricata tournent sur OPNsense uniquement :
-  [`unbound-opnsense.md`](unbound-opnsense.md),
-  [`suricata-opnsense.md`](suricata-opnsense.md). Ni AdGuard Home, ni Suricata,
-  ni CrowdSec sur OPNsense dans cette architecture.
+Adresses principales : switch `10.0.10.2`, Proxmox `10.0.10.10`, PC
+d'administration réservé `10.0.20.10`, VM Debian de production
+`10.0.30.10`.
 
-Architecture future envisagée (documentation seule) : VLAN 10 serveurs
-`10.0.10.0/24`, VLAN 20 personnel `10.0.20.0/24`, VLAN 1 management
-`10.0.1.0/24`. Le pool Docker `172.20.0.0/14` ne chevauche aucun de ces réseaux.
+Le port 2 du TL-SG108E vers Proxmox transporte les VLAN 10 et 30. Le bridge
+Proxmox est VLAN-aware ; la gestion de l'hyperviseur est sur le VLAN 10 et la
+carte réseau de la VM Debian est taguée VLAN 30.
 
-## 2. Chemin d’une requête publique
+## 2. Chemin d'une requête publique
 
 ```text
 Visiteur ─HTTPS─▶ Cloudflare (DNS, WAF, certificat)
-                     │ tunnel sortant (QUIC/HTTP2) initié par le Dell
+                     │ tunnel sortant
                      ▼
-         cloudflared (conteneur DeployOps, 172.31.250.20)
+         cloudflared (conteneur DeployOps)
                      │ HTTP
                      ▼
-         Traefik (deployops-traefik, 172.31.250.10)
+         Traefik (DeployOps)
                      │
-          console DeployOps (API) ou application déployée
+          console DeployOps ou application déployée
 ```
 
-- HTTPS est terminé chez Cloudflare ; le tunnel transporte du HTTP vers
-  Traefik. Traefik ne fait confiance aux en-têtes `X-Forwarded-*` que de
-  l’adresse fixe de `cloudflared`.
-- En mode `cloudflare-tunnel`, les ports 80/443 de Traefik sont liés à
-  `127.0.0.1` : ni le LAN ni Internet ne joignent Traefik directement.
-- En mode `lan`, `compose.lan.yaml` remplace la publication des ports : seul
-  HTTP/80 écoute sur l'IPv4 LAN configurée. Aucun port 443 ni tunnel n'est
-  activé ; ce mode est réservé au réseau local de confiance.
-- Suricata, sur OPNsense, ne voit que du trafic chiffré sortant vers
-  Cloudflare : il ne peut pas inspecter les requêtes HTTP du tunnel. La
-  détection applicative est faite sur le Dell par CrowdSec, à partir du
-  journal d’accès de Traefik.
+- En mode `cloudflare-tunnel`, Traefik reste lié à `127.0.0.1` et le tunnel
+  Cloudflare est initié depuis le homelab : aucun port entrant n'est requis
+  sur la Livebox ou OPNsense.
+- Traefik ne fait confiance aux en-têtes `X-Forwarded-*` que de l'adresse
+  fixe de cloudflared.
+- Suricata sur OPNsense voit le transport chiffré vers Cloudflare, pas le
+  contenu HTTP du tunnel. CrowdSec côté Debian analyse notamment les journaux
+  Traefik.
 
-## 3. Séparation des couches
+## 3. Séparation des responsabilités
 
-| Composant | Exécution | Rôle Ansible | Données persistantes |
-| :--- | :--- | :--- | :--- |
-| Debian 13 | Matériel | `base`, `sysctl`, `swap` | — |
-| SSH, sudo | `systemd` | `admin_user`, `ssh` | `/etc/ssh/sshd_config.d/` |
-| UFW, Fail2ban, AppArmor | `systemd` / noyau | `firewall`, `fail2ban`, `apparmor` | `/etc/ufw/` |
-| Docker Engine + Compose | `systemd` (dépôt officiel Docker) | `docker` | `/var/lib/docker` |
-| Filtre `DOCKER-USER` | unité `docker-user-filter.service` | `docker` | — (règles régénérées) |
-| DeployOps | Docker Compose (`/opt/deployops`) | `deployops` | `/var/lib/deployops`, volumes `deployops_*`, `/var/backups/deployops` |
-| CrowdSec (moteur) | `systemd` (dépôt officiel CrowdSec) | `crowdsec` | `/etc/crowdsec`, `/var/lib/crowdsec` |
-| MonoOps | binaires Go natifs `systemd`, compte non root | `monoops` | `/var/lib/monoops`, `/etc/monoops`, `/etc/credstore.encrypted` |
-| cloudflared natif | `systemd`, désactivé par défaut | `cloudflared` | `/etc/cloudflared` |
+| Composant | Rôle |
+| --- | --- |
+| Ansible | Debian, SSH, UFW, Fail2ban, AppArmor, Docker, DeployOps, MonoOps, CrowdSec |
+| OPNsense | Routage, filtrage inter-VLAN, DHCP, Unbound DNS, Suricata |
+| Proxmox | Hyperviseur du Fujitsu, bridges VLAN et machines virtuelles |
+| DeployOps | Déploiements applicatifs, conteneurs, bases, domaines et sauvegardes applicatives |
+| MonoOps | Supervision et administration de l'hôte Debian |
+| Cloudflare | DNS public, WAF et publication via tunnel |
 
-Frontières de responsabilité :
+Ansible ne gère pas les applications déployées dans DeployOps et ne modifie
+pas leurs bases de données ni leurs données persistantes. Ne pas supprimer
+les volumes applicatifs ou les bases pour résoudre un problème de provisionnement.
 
-- **Ansible** gère l’hôte, la sécurité, Docker, l’installation et la mise à
-  jour de DeployOps (dernière release GitHub), MonoOps et CrowdSec.
-- **DeployOps** gère les applications : dépôts, builds (BuildKit rootless),
-  déploiements, domaines, variables, et ses propres sauvegardes
-  (`backup.sh`, planifié par Ansible). Ansible ne crée ni ne modifie les
-  applications, leurs conteneurs ou leurs bases.
-- **OPNsense** gère le routage, le pare-feu périmétrique, le DNS et l’IDS ;
-  sa configuration est manuelle et documentée.
-- **Cloudflare** gère DNS, WAF, certificats et le tunnel (jetons en Vault).
-
-DeployOps remplace Coolify : les deux ne doivent jamais coexister (ils se
-disputeraient les ports 80/443 et le socket Docker). Le retrait des données
-Coolify de l’ancien système est décrit dans [`backup-restore.md`](backup-restore.md).
+DeployOps remplace Coolify ; les deux ne doivent pas coexister, car ils
+entreraient en concurrence sur les ports et l'accès au socket Docker.
 
 ## 4. Ports locaux
 
 | Port | Écoute | Service | Accès |
 | --- | --- | --- | --- |
-| 22 | `0.0.0.0` | SSH | UFW : `admin_cidr` |
-| 9090 | `0.0.0.0` | MonoOps | UFW : `admin_cidr` |
-| 80, 443 | `127.0.0.1` (tunnel) ou IPv4 LAN:80 (LAN) | Traefik (DeployOps) | tunnel/hôte, ou `admin_cidr` en LAN |
-| 8080 | `127.0.0.1` | API DeployOps (diagnostic) | hôte, tunnel SSH |
-| 8095 | `127.0.0.1` | API locale CrowdSec (déplacée depuis 8080) | hôte |
-| 6060 | `127.0.0.1` | métriques CrowdSec | hôte |
+| 22/TCP | Hôte Debian | SSH | Depuis le poste d'administration autorisé |
+| 9090/TCP | Hôte Debian | MonoOps | Réseau d'administration autorisé |
+| 80/443 | Loopback en mode tunnel | Traefik | Tunnel / hôte |
+| 8080/TCP | Loopback | API DeployOps | Hôte / tunnel SSH |
+| 8095/TCP | Loopback | API locale CrowdSec | Hôte |
+| 6060/TCP | Loopback | Métriques CrowdSec | Hôte |
 
-Le préflight refuse un chevauchement entre `deployops_api_port`,
-`monoops_port` et `crowdsec_lapi_port`.
+Les ports et publications effectifs doivent être contrôlés sur l'hôte après
+déploiement ; cette table décrit les valeurs par défaut du dépôt.
 
-## 5. Mémoire et stockage
+## 5. Ressources et stockage
 
-- Swap fichier `/swapfile` **2 Gio**, `vm.swappiness=10`,
-  `vm.vfs_cache_pressure=50` ; `vm.overcommit_memory` laissé à `0`.
-- Journald plafonné (`SystemMaxUse=500M`) pour protéger le SSD.
-- BuildKit limité à `deployops_buildkit_memory` (4 Gio) et
-  `deployops_buildkit_cpus` (2).
-- Docker reste sur le SSD système. Le HDD 1 To n’est ni partitionné ni
-  formaté par Ansible.
+- La VM Debian est dimensionnée selon les ressources attribuées dans Proxmox.
+- Le stockage de Proxmox et les disques du Fujitsu sont gérés hors de ce dépôt.
+- Ansible ne partitionne, ne formate et ne déplace aucun disque.
+- Docker utilise le pool `172.20.0.0/14`, distinct des réseaux VLAN du homelab.
+- BuildKit est limité par `deployops_buildkit_memory` et
+  `deployops_buildkit_cpus`.
 
 ## 6. Hygiène Docker
 
-Voir [`docker.md`](docker.md) : dépôt officiel, plugin Compose, pilote de
-journaux `json-file` avec rotation (`10m` × 3), `live-restore`, pool
-`172.20.0.0/14` en `/24`, pas d’écoute TCP du démon, filtre `DOCKER-USER`
-persistant.
+Voir [Docker](docker.md) : dépôt officiel, plugin Compose, pilote de journaux
+avec rotation, `live-restore`, pool d'adresses dédié, pas d'écoute TCP du
+démon et filtre `DOCKER-USER` persistant.
 
-## 7. Premier provisionnement
+Le groupe `docker` est pratiquement équivalent à root. Ne pas ajouter le
+compte administrateur au groupe Docker sans nécessité. Le Worker DeployOps
+qui accède au socket Docker constitue une frontière de confiance importante.
 
-Une Debian 13 minimale doit d’abord avoir le réseau, SSH, un compte `alex`
-joignable par clé et un mot de passe root : ces étapes manuelles sont
-décrites dans [`installation-debian13.md`](installation-debian13.md).
-`scripts/first-run.sh` lance ensuite `playbooks/bootstrap.yml` (installe
-`python3` et `sudo` via `su`), réinitialise la connexion SSH, puis
-`playbooks/site.yml` (préflight, rôles, vérifications).
+## 7. Provisionnement
 
-## 8. Supervision : MonoOps
+Installer d'abord Debian 13 dans la VM Proxmox, configurer son interface
+réseau dans le VLAN 30 et vérifier l'accès SSH par clé. L'inventaire Ansible
+cible par défaut `10.0.30.10`. Le poste d'administration est réservé à
+`10.0.20.10` ; `admin_cidr` est limité à `10.0.20.10/32`.
 
-Décision conservée : la supervision de l’hôte est confiée à
+Voir [Installation Debian 13](installation-debian13.md) pour le bootstrap
+et [Guide réseau v4](network-architecture.md) pour les prérequis réseau.
+
+## 8. Supervision
+
+La supervision de l'hôte est confiée à
 [MonoOps](https://github.com/alexandrebouttierdev/monoops), service Go natif
-(pas un conteneur), détaillé dans [`monoops.md`](monoops.md). Il écoute sur
-`9090` (le `8080` est pris par l’API DeployOps), accède à Docker en lecture
-seule par `monoops-docker-proxy` et regroupe métriques, journaux, alertes,
-sauvegardes restic et scans Grype.
+(systemd, pas un conteneur), qui écoute sur le port 9090. CrowdSec analyse
+les journaux système et Traefik en mode détection seule par défaut. Son
+passage en blocage nécessite une validation préalable de l'allowlist et du
+bouncer. Suricata reste sur OPNsense et démarre en IDS.
