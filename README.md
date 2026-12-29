@@ -59,7 +59,7 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
   des applications, domaines (HTTPS par Cloudflare).
 - **Manuel (documenté)** : OPNsense ([Suricata](docs/suricata-opnsense.md),
   [Unbound](docs/unbound-opnsense.md)), switch, VLAN, Cloudflare,
-  partitionnement du HDD, installation de Debian
+  stockage et sauvegardes Proxmox, installation de Debian
   ([guide](docs/installation-debian13.md)).
 
 > **Réseau Docker :** les ports publiés par Docker peuvent contourner les règles
