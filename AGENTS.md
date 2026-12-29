@@ -22,8 +22,10 @@ utilisé et ne doit pas être réinstallé à côté de DeployOps.
 - Examinez l’état réel et les fichiers concernés avant de proposer ou
   modifier une configuration. Ne déduisez pas l’état du serveur à partir
   de la documentation seule.
-- Le dépôt décrit un Dell OptiPlex 3060, mais la cible Ansible et ses
-  ressources doivent être vérifiées avant toute conclusion matérielle.
+- Le serveur de production cible est un Fujitsu TX2540 M1 sous Proxmox ; la
+  cible Ansible est la VM Debian 13 en VLAN 30 (10.0.30.10). Le Dell OptiPlex
+  3060 est le PC personnel, en VLAN 20 (10.0.20.10). Le guide réseau v4
+  (`docs/network-guide.md`) est la référence pour les VLAN et l'adressage.
 - Ne divulguez jamais de secrets. Ne lisez ni n’imprimez le contenu du
   Vault ; utilisez `no_log: true` pour les tâches manipulant des secrets.
 - Ne déployez pas de changement sur le serveur, ne redémarrez pas de
