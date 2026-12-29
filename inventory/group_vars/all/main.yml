@@ -1,6 +1,6 @@
 ---
 # ==============================================================================
-# VARIABLES GLOBALES - HOMELAB DEBIAN 13 (DELL OPTIPLEX 3060 - 16 GO RAM)
+# VARIABLES GLOBALES - HOMELAB DEBIAN 13 (VM PROXMOX / FUJITSU TX2540 M1)
 # Secrets : inventory/group_vars/all/vault.yml (Ansible Vault)
 # ==============================================================================
 
@@ -16,9 +16,9 @@ admin_groups: [sudo]
 admin_public_key_path: "{{ lookup('env', 'HOME') }}/.ssh/homelab_ed25519.pub"
 
 # Réseau & Pare-feu
-# Adapter lors d'une migration VLAN (ex. 10.0.1.0/24 ou 10.0.10.0/24).
-# Ne pas modifier automatiquement tant que le LAN reste en 192.168.1.0/24.
-admin_cidr: "192.168.1.0/24"
+# Poste d'administration réservé dans le VLAN 20 (guide réseau v4).
+# Limiter les autorisations à cette IP /32, pas à tout le VLAN personnel.
+admin_cidr: "10.0.20.10/32"
 ssh_port: 22
 
 # Sécurité & Durcissement
@@ -41,7 +41,7 @@ apparmor_enabled: true
 ufw_enabled: true
 fail2ban_enabled: true
 # Réseaux exclus de Fail2ban (évite de se bannir depuis le LAN d'admin)
-fail2ban_ignoreip: "127.0.0.1/8 ::1"
+fail2ban_ignoreip: "127.0.0.1/8 ::1 10.0.20.10"
 
 # Mémoire & Swap (16 Go RAM + PostgreSQL + NestJS)
 swap_enabled: true
@@ -82,8 +82,8 @@ deployops_enabled: true
 # Conserver cloudflare-tunnel par défaut pour ne pas modifier l'exposition
 # existante sans décision explicite.
 deployops_exposure: cloudflare-tunnel
-# En mode lan, renseigner l'IPv4 réelle du Dell sur le LAN derrière OPNsense.
-# Ne pas recopier l'adresse d'une VM ou d'un autre hôte.
+# En mode lan, renseigner l'IPv4 réelle de la VM Debian sur le VLAN 30.
+# Ne pas recopier l'adresse de Proxmox ou d'un autre hôte.
 deployops_lan_bind_addr: ""
 # URL canonique : HTTPS avec le domaine Cloudflare, ou http://<IPv4 LAN>.
 deployops_public_url: "https://deploy.example.com"
@@ -141,10 +141,10 @@ crowdsec_simulation: true
 crowdsec_firewall_bouncer_enabled: false
 # API locale de CrowdSec : 8080 (défaut amont) est pris par DeployOps.
 crowdsec_lapi_port: 8095
-# Adresses jamais signalées ni bloquées, en plus de la boucle locale et des
-# réseaux Docker : au minimum le poste d'administration (ex. 192.168.1.10/32).
-# Requis avant d'activer le bouncer.
-crowdsec_allowlist_cidrs: []
+# Poste d'administration réservé (VLAN 20). À conserver dans la liste
+# d'autorisation avant toute activation du bouncer CrowdSec.
+crowdsec_allowlist_cidrs:
+  - "10.0.20.10/32"
 crowdsec_collections:
   - crowdsecurity/linux       # syslog, SSH (sshd-session compris), bonnes IP
   - crowdsecurity/iptables    # blocages UFW journalisés : scans de ports
