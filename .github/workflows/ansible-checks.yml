@@ -34,8 +34,28 @@ jobs:
       - name: Install Ansible validation tools
         run: python -m pip install ansible-core ansible-lint yamllint
 
-      - name: Install pinned Ansible collections
-        run: ansible-galaxy collection install -r requirements.yml
+      - name: Install pinned Ansible collections (retry on transient Galaxy errors)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          max_attempts=5
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Ansible Galaxy installation attempt ${attempt}/${max_attempts}"
+
+            if ansible-galaxy collection install -r requirements.yml; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((attempt * 15))
+              echo "Collection installation failed; retrying in ${delay}s..."
+              sleep "$delay"
+            fi
+          done
+
+          echo "::error::Unable to install Ansible collections after ${max_attempts} attempts."
+          exit 1
 
       - name: Run repository static checks
         run: ./scripts/static-checks.sh
