@@ -47,9 +47,10 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 
 ## 🏗️ Architecture
 
-<p align="center">
-  <img src="docs/images/homelab-architecture.svg" alt="Schéma du homelab : Internet passe par la Livebox, OPNsense (Suricata, Unbound) et le switch TP-Link vers le poste d’administration et un Dell OptiPlex 3060 sous Debian 13 (Intel Core i5-8500, 16 Go RAM, SSD NVMe 256 Go, HDD 1 To), avec MonoOps, CrowdSec, Docker, DeployOps, PostgreSQL, Cloudflare Tunnel et sauvegardes." width="100%">
-</p>
+L'architecture réseau de référence est désormais documentée dans
+[**Guide réseau OPNsense & TL-SG108E (v4)**](docs/network-architecture.md) :
+Sophos SG135 Rev.3 sous OPNsense, VLAN 10/20/30/40, TL-SG108E et Fujitsu
+TX2540 M1 sous Proxmox avec une VM Debian de production en VLAN 30.
 
 ### Frontières de responsabilité
 
@@ -127,11 +128,11 @@ La clé publique locale est lue depuis
 
 ```bash
 ssh-keygen -t ed25519 -a 64 -f ~/.ssh/homelab_ed25519
-ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@192.168.1.14
-ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@192.168.1.14
+ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@10.0.30.10
+ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@10.0.30.10
 ```
 
-Adapter aussi `inventory/group_vars/all/main.yml` (au moins `admin_cidr` et
+Adapter aussi `inventory/group_vars/all/main.yml` (notamment `admin_cidr` à l'IP réservée du PC, par défaut `10.0.20.10/32`, et
 `deployops_public_url`) et créer le Vault
 ([Secrets et configuration](#-secrets-et-configuration)) : le préflight
 refuse de continuer tant qu’une valeur d’exemple reste.
@@ -259,7 +260,8 @@ Pour lancer les mêmes contrôles localement :
 
 | Guide | Contenu |
 | --- | --- |
-| [Installation Debian 13](docs/installation-debian13.md) | Étapes manuelles et procédure complète de provisionnement du Dell |
+| [Guide réseau OPNsense & TL-SG108E v4](docs/network-architecture.md) | Architecture Sophos, VLAN, switch, Proxmox, règles firewall et checklist réseau |
+| [Installation Debian 13](docs/installation-debian13.md) | Installation de la VM Debian 13 de production et premier provisionnement Ansible |
 | [Architecture](docs/architecture.md) | Réseau, composants, ports et frontières de responsabilité |
 | [Architecture de sécurité](docs/security-architecture.md) | Défense en profondeur, de Cloudflare à AppArmor |
 | [Sécurité](docs/SECURITY.md) | Règles : SSH, firewall, Docker, secrets, privilèges |
