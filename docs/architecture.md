@@ -1,122 +1,128 @@
 # Architecture technique et choix de conception
 
-## 1. Matériel et architecture réseau
+## Matériel et responsabilités
 
-Le pare-feu est un **Sophos SG135 Rev.3 dédié à OPNsense**. Le switch est un
-**TP-Link TL-SG108E**. Le serveur **Fujitsu PRIMERGY TX2540 M1** héberge
-Proxmox VE ; la production Ansible s'exécute dans une VM Debian 13.
+Le serveur de production est un **Fujitsu PRIMERGY TX2540 M1** avec Debian 13
+(Trixie) installée directement sur le matériel. Proxmox VE n'est pas utilisé.
+Le Dell OptiPlex 3060 est conservé comme poste personnel et poste
+d'administration ; il n'est pas la cible Ansible.
 
-La topologie, les ports, les VLAN, les adresses, les règles de filtrage et les
-tests de mise en service sont définis dans le
-[Guide réseau OPNsense & TL-SG108E v4](network-architecture.md). Ce guide est
-la référence réseau du dépôt.
+Le Sophos SG135 Rev.3 exécute OPNsense sur un matériel indépendant. Le
+TP-Link TL-SG108E distribue les VLAN. Le plan réseau détaillé est décrit dans
+le [guide réseau](network-guide.md).
 
-Résumé des réseaux :
+## 1. Réseau et adressage
 
-| VLAN | Usage | Réseau | Passerelle |
-| --- | --- | --- | --- |
-| 10 | ADMIN | 10.0.10.0/24 | 10.0.10.1 |
-| 20 | PERSONNEL | 10.0.20.0/24 | 10.0.20.1 |
-| 30 | SERVEURS | 10.0.30.0/24 | 10.0.30.1 |
-| 40 | INVITÉS | 10.0.40.0/24 | 10.0.40.1 |
+| VLAN | Nom | Réseau | Passerelle | Rôle |
+| ---: | --- | --- | --- | --- |
+| 10 | ADMIN | 10.0.10.0/24 | 10.0.10.1 | Administration des équipements réseau |
+| 20 | PERSONNEL | 10.0.20.0/24 | 10.0.20.1 | PC, Xbox Series S, Apple TV |
+| 30 | SERVEURS | 10.0.30.0/24 | 10.0.30.1 | Fujitsu Debian et services |
+| 40 | INVITÉS | 10.0.40.0/24 | 10.0.40.1 | Réseau invité isolé |
 
-Adresses principales : switch `10.0.10.2`, Proxmox `10.0.10.10`, PC
-d'administration réservé `10.0.20.10`, VM Debian de production
-`10.0.30.10`.
+| Équipement | Adresse | VLAN |
+| --- | --- | ---: |
+| OPNsense — ADMIN | 10.0.10.1/24 | 10 |
+| TL-SG108E — gestion | 10.0.10.2/24 | 10 |
+| PC d'administration | 10.0.20.10/24 (réservation) | 20 |
+| OPNsense — PERSONNEL | 10.0.20.1/24 | 20 |
+| Fujitsu — Debian 13 | 10.0.30.10/24 | 30 |
+| OPNsense — SERVEURS | 10.0.30.1/24 | 30 |
+| OPNsense — INVITÉS | 10.0.40.1/24 | 40 |
 
-Le port 2 du TL-SG108E vers Proxmox transporte les VLAN 10 et 30. Le bridge
-Proxmox est VLAN-aware ; la gestion de l'hyperviseur est sur le VLAN 10 et la
-carte réseau de la VM Debian est taguée VLAN 30.
+L'ancienne adresse 10.0.10.10, précédemment prévue pour la gestion Proxmox,
+n'est plus attribuée. Le serveur Debian ne possède qu'une adresse LAN :
+10.0.30.10/24. Le VLAN 10 reste utilisé par OPNsense et le switch.
 
-## 2. Chemin d'une requête publique
+## 2. Câblage du TL-SG108E
 
-```text
-Visiteur ─HTTPS─▶ Cloudflare (DNS, WAF, certificat)
-                     │ tunnel sortant
-                     ▼
-         cloudflared (conteneur DeployOps)
-                     │ HTTP
-                     ▼
-         Traefik (DeployOps)
-                     │
-          console DeployOps ou application déployée
-```
+| Port | Équipement | VLAN | Mode / PVID |
+| ---: | --- | --- | --- |
+| 1 | Sophos / LAN OPNsense | 10, 20, 30, 40 tagués | Trunk |
+| 2 | Fujitsu / Debian | 30 non tagué | Access / PVID 30 |
+| 3 | PC personnel | 20 non tagué | Access / PVID 20 |
+| 4 | Xbox Series S | 20 non tagué | Access / PVID 20 |
+| 5 | Apple TV | 20 non tagué | Access / PVID 20 |
+| 6 à 8 | Réserve | Aucun VLAN utilisateur | Désactivés ou quarantaine |
 
-- En mode `cloudflare-tunnel`, Traefik reste lié à `127.0.0.1` et le tunnel
-  Cloudflare est initié depuis le homelab : aucun port entrant n'est requis
-  sur la Livebox ou OPNsense.
-- Traefik ne fait confiance aux en-têtes `X-Forwarded-*` que de l'adresse
-  fixe de cloudflared.
-- Suricata sur OPNsense voit le transport chiffré vers Cloudflare, pas le
-  contenu HTTP du tunnel. CrowdSec côté Debian analyse notamment les journaux
-  Traefik.
+Le port 2 ne transporte pas le VLAN 10 : Debian n'a pas de sous-interface
+802.1Q et ne reçoit aucun trafic de ce VLAN. Le PVID 30 affecte les trames
+non taguées du serveur au VLAN SERVEURS. Vérifier la révision matérielle et
+le firmware du switch avant application. Ne pas configurer un PVID de
+quarantaine sans créer le VLAN correspondant.
 
-## 3. Séparation des responsabilités
+## 3. Administration et filtrage
 
-| Composant | Rôle |
-| --- | --- |
-| Ansible | Debian, SSH, UFW, Fail2ban, AppArmor, Docker, DeployOps, MonoOps, CrowdSec |
-| OPNsense | Routage, filtrage inter-VLAN, DHCP, Unbound DNS, Suricata |
-| Proxmox | Hyperviseur du Fujitsu, bridges VLAN et machines virtuelles |
-| DeployOps | Déploiements applicatifs, conteneurs, bases, domaines et sauvegardes applicatives |
-| MonoOps | Supervision et administration de l'hôte Debian |
-| Cloudflare | DNS public, WAF et publication via tunnel |
+Le PC d'administration utilise 10.0.20.10/32. Les règles OPNsense
+autorisent uniquement cette adresse vers les interfaces de gestion et le
+serveur, selon les besoins :
 
-Ansible ne gère pas les applications déployées dans DeployOps et ne modifie
-pas leurs bases de données ni leurs données persistantes. Ne pas supprimer
-les volumes applicatifs ou les bases pour résoudre un problème de provisionnement.
+- 10.0.10.1:443/TCP : interface web OPNsense ;
+- 10.0.10.2 : ports de gestion réellement activés sur le switch ;
+- 10.0.30.10:22/TCP : SSH et Ansible ;
+- 10.0.30.10:9090/TCP : MonoOps si nécessaire.
 
-DeployOps remplace Coolify ; les deux ne doivent pas coexister, car ils
-entreraient en concurrence sur les ports et l'accès au socket Docker.
+Ne pas autoriser tout le VLAN 20 : la Xbox et l'Apple TV partagent ce réseau.
+Le VLAN 20 ne doit pas disposer d'un accès général aux VLAN 10 et 30.
+Le VLAN 40 est isolé des réseaux internes.
 
-## 4. Ports locaux
+Le rôle firewall Ansible conserve admin_cidr: 10.0.20.10/32. Les règles
+OPNsense et UFW doivent rester cohérentes. Tester la connectivité depuis le
+PC avant tout provisionnement ou changement de pare-feu.
 
-| Port | Écoute | Service | Accès |
-| --- | --- | --- | --- |
-| 22/TCP | Hôte Debian | SSH | Depuis le poste d'administration autorisé |
-| 9090/TCP | Hôte Debian | MonoOps | Réseau d'administration autorisé |
-| 80/443 | Loopback en mode tunnel | Traefik | Tunnel / hôte |
-| 8080/TCP | Loopback | API DeployOps | Hôte / tunnel SSH |
-| 8095/TCP | Loopback | API locale CrowdSec | Hôte |
-| 6060/TCP | Loopback | Métriques CrowdSec | Hôte |
+## 4. Services et flux publics
 
-Les ports et publications effectifs doivent être contrôlés sur l'hôte après
-déploiement ; cette table décrit les valeurs par défaut du dépôt.
+En mode Cloudflare Tunnel, le tunnel est initié depuis le serveur Debian.
+Aucun port entrant n'est à rediriger sur la Livebox ou OPNsense. Traefik et
+l'API DeployOps restent liés à loopback selon la configuration du dépôt.
 
-## 5. Ressources et stockage
+Suricata fonctionne sur OPNsense en IDS. CrowdSec analyse les journaux
+locaux de Debian et les journaux Traefik ; il reste en mode détection seule
+tant que le passage en blocage n'a pas été explicitement validé.
 
-- La VM Debian est dimensionnée selon les ressources attribuées dans Proxmox.
-- Le stockage de Proxmox et les disques du Fujitsu sont gérés hors de ce dépôt.
-- Ansible ne partitionne, ne formate et ne déplace aucun disque.
-- Docker utilise le pool `172.20.0.0/14`, distinct des réseaux VLAN du homelab.
-- BuildKit est limité par `deployops_buildkit_memory` et
-  `deployops_buildkit_cpus`.
+## 5. Séparation des couches
 
-## 6. Hygiène Docker
+| Composant | Exécution | Responsabilité |
+| --- | --- | --- |
+| OPNsense | Sophos SG135 Rev.3, physique | Routage, firewall inter-VLAN, DHCP, Unbound, Suricata IDS |
+| TL-SG108E | Switch physique | Distribution des VLAN |
+| Debian 13 | Fujitsu TX2540 M1, physique | Hôte des services et cible Ansible |
+| SSH, sudo, UFW, Fail2ban, AppArmor | Debian | Sécurité locale |
+| Docker Engine + Compose | Debian | Conteneurs |
+| DeployOps | Docker Compose | Déploiements applicatifs et tunnel |
+| MonoOps | Binaire natif systemd | Supervision de l'hôte |
+| CrowdSec | Service systemd | Détection des journaux de l'hôte et de Traefik |
+| Unbound / Suricata | OPNsense | DNS interne / IDS réseau |
 
-Voir [Docker](docker.md) : dépôt officiel, plugin Compose, pilote de journaux
-avec rotation, `live-restore`, pool d'adresses dédié, pas d'écoute TCP du
-démon et filtre `DOCKER-USER` persistant.
+Ansible gère Debian, SSH, le firewall local, Docker, DeployOps, MonoOps,
+CrowdSec et les services natifs. Il ne configure pas OPNsense ni le switch :
+ces composants restent administrés manuellement.
 
-Le groupe `docker` est pratiquement équivalent à root. Ne pas ajouter le
-compte administrateur au groupe Docker sans nécessité. Le Worker DeployOps
-qui accède au socket Docker constitue une frontière de confiance importante.
+DeployOps gère les applications, leurs conteneurs et leurs bases. Ansible
+ne doit ni supprimer ni réinitialiser leurs volumes ou bases de données.
 
-## 7. Provisionnement
+## 6. Ports locaux du serveur
 
-Installer d'abord Debian 13 dans la VM Proxmox, configurer son interface
-réseau dans le VLAN 30 et vérifier l'accès SSH par clé. L'inventaire Ansible
-cible par défaut `10.0.30.10`. Le poste d'administration est réservé à
-`10.0.20.10` ; `admin_cidr` est limité à `10.0.20.10/32`.
+| Port | Service | Accès attendu |
+| --- | --- | --- |
+| TCP/22 | SSH | Depuis 10.0.20.10 uniquement |
+| TCP/9090 | MonoOps | Depuis 10.0.20.10 uniquement |
+| TCP/80, 443 | Traefik | Loopback en mode tunnel |
+| TCP/8080 | API DeployOps | Loopback |
+| TCP/8095 | API CrowdSec | Loopback |
+| TCP/6060 | Métriques CrowdSec | Loopback |
 
-Voir [Installation Debian 13](installation-debian13.md) pour le bootstrap
-et [Guide réseau v4](network-architecture.md) pour les prérequis réseau.
+Vérifier l'écoute réelle avec sudo ss -lntup et les ports Docker avec
+sudo docker ps --format '{{.Names}} {{.Ports}}'.
 
-## 8. Supervision
+## 7. Ressources, stockage et sauvegardes
 
-La supervision de l'hôte est confiée à
-[MonoOps](https://github.com/alexandrebouttierdev/monoops), service Go natif
-(systemd, pas un conteneur), qui écoute sur le port 9090. CrowdSec analyse
-les journaux système et Traefik en mode détection seule par défaut. Son
-passage en blocage nécessite une validation préalable de l'allowlist et du
-bouncer. Suricata reste sur OPNsense et démarre en IDS.
+Le TX2540 M1 possède un Xeon E5-2420 v2, 32 Go de RAM ECC, trois disques SAS
+de 300 Go, un SSD de 256 Go et une carte RAID SAS avec cache. Le choix du
+disque système, le niveau RAID et le partitionnement doivent être confirmés
+sur la machine avant l'installation : ce document ne prescrit aucune
+réinitialisation des disques.
+
+Ansible ne partitionne, ne formate et ne déplace aucun disque. Les sauvegardes
+du système et les sauvegardes applicatives DeployOps/MonoOps sont distinctes.
+Copier les sauvegardes hors du serveur et tester les restaurations.
