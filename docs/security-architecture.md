@@ -13,18 +13,18 @@ Les règles d’exploitation (secrets, SSH, sudo) sont dans
 | 3 | OPNsense : pare-feu, NAT | Sophos SG 135 | tout le trafic WAN↔LAN | contenu chiffré |
 | 4 | Suricata (IDS) | OPNsense, interface WAN | entêtes, DNS, TLS SNI, trafic en clair | contenu du tunnel Cloudflare (chiffré) |
 | 5 | Unbound (DNS résolveur) | OPNsense | requêtes DNS du LAN | — |
-| 6 | UFW | VM Debian, chaîne `INPUT` | trafic destiné à l’hôte | ports publiés par Docker (chaîne `FORWARD`) |
-| 7 | Filtre `DOCKER-USER` | VM Debian, chaîne `FORWARD` | trafic vers les ports publiés par Docker | ports liés à `127.0.0.1` (déjà fermés) |
-| 8 | Fail2ban | VM Debian, journal `ssh.service` | échecs SSH | HTTP |
-| 9 | CrowdSec (détection) | VM Debian | SSH (journald), noyau/UFW, journal d’accès Traefik | décisions **simulées** tant que le blocage n’est pas validé |
-| 10 | AppArmor | VM Debian | confinement des processus profilés | processus non profilés |
+| 6 | UFW | Debian 13 sur le Fujitsu, chaîne `INPUT` | trafic destiné à l’hôte | ports publiés par Docker (chaîne `FORWARD`) |
+| 7 | Filtre `DOCKER-USER` | Debian 13 sur le Fujitsu, chaîne `FORWARD` | trafic vers les ports publiés par Docker | ports liés à `127.0.0.1` (déjà fermés) |
+| 8 | Fail2ban | Debian 13 sur le Fujitsu, journal `ssh.service` | échecs SSH | HTTP |
+| 9 | CrowdSec (détection) | Debian 13 sur le Fujitsu | SSH (journald), noyau/UFW, journal d’accès Traefik | décisions **simulées** tant que le blocage n’est pas validé |
+| 10 | AppArmor | Debian 13 sur le Fujitsu | confinement des processus profilés | processus non profilés |
 | 11 | Applications | DeployOps | authentification applicative, sessions | — |
 
 Aucun port entrant n’est ouvert sur OPNsense pour les applications : tout
 passe par Cloudflare Tunnel. Ne jamais publier de port pour remplacer le
 tunnel.
 
-## 2. Exposition réelle de la VM Debian
+## 2. Exposition réelle du serveur Debian
 
 - **LAN (`admin_cidr`)** : SSH `22`, MonoOps `9090`. Rien d’autre.
 - **Hôte seulement (`127.0.0.1`)** : Traefik `80/443`, API DeployOps `8080`,
