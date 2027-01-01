@@ -1,70 +1,113 @@
-# Installation de Debian 13 dans la VM de production Proxmox
+# Installation de Debian 13 sur le Fujitsu TX2540 M1
 
-Cette procédure installe Debian 13 (Trixie) dans la VM de production
-hébergée sur le Fujitsu PRIMERGY TX2540 M1. Le réseau de référence est
-défini dans le [guide réseau v4](network-guide.md).
+Cette procédure installe Debian 13 (Trixie) directement sur le **Fujitsu
+PRIMERGY TX2540 M1**, sans Proxmox ni virtualisation. Le réseau de référence
+est défini dans le [guide réseau](network-guide.md).
 
-Ansible ne configure pas Proxmox, OPNsense ni le TL-SG108E. Ces éléments
-doivent être opérationnels avant le provisionnement de Debian.
+Ansible ne configure pas OPNsense ni le TL-SG108E. Le réseau doit être
+opérationnel avant le premier provisionnement.
 
-## 0. Prérequis réseau
+## 0. Prérequis matériels et réseau
 
-- OPNsense sur le Sophos SG135 Rev.3 est configuré avec les VLAN 10, 20, 30 et 40.
-- Le port 2 du TL-SG108E est un trunk limité aux VLAN 10 et 30 tagués.
-- Le bridge Proxmox est VLAN-aware.
-- La VM Debian est connectée au VLAN 30.
-- Le PC d'administration dispose de la réservation DHCP 10.0.20.10.
-- OPNsense autorise 10.0.20.10 vers 10.0.30.10 en TCP/22.
-- La résolution DNS Unbound fonctionne depuis les VLAN concernés.
+Matériel connu :
 
-Ne pas appliquer les changements de VLAN à distance sans accès console de
-secours. Vérifier que le WAN Livebox ne chevauche pas les réseaux
-10.0.10.0/24 à 10.0.40.0/24.
+- Fujitsu PRIMERGY TX2540 M1 ;
+- Xeon E5-2420 v2 et 32 Go de mémoire ECC ;
+- trois disques SAS de 300 Go ;
+- un SSD de 256 Go ;
+- contrôleur RAID SAS 6G avec cache de 1 Go.
 
-## 1. Créer la VM Debian dans Proxmox
+**Le disque système, le niveau RAID et le partitionnement ne sont pas
+définis par ce guide.** Identifier précisément les disques physiques et le
+volume logique présenté par le contrôleur avant l'installation. Ne pas
+initialiser, formater ou écraser les disques contenant des données. Si leur
+contenu n'est pas connu, arrêter l'installation et faire un inventaire.
 
-Créer une VM dédiée à la production sur le Fujitsu TX2540 M1.
+Prérequis réseau :
 
-- OS : Debian 13 (Trixie), installation minimale.
-- Réseau : bridge VLAN-aware, tag VLAN 30.
-- Adresse IP : 10.0.30.10/24.
-- Passerelle : 10.0.30.1.
-- DNS : 10.0.30.1 (Unbound sur OPNsense).
-- Nom d'hôte conseillé : debian.
-- Compte administrateur : alex.
-- Activer le serveur SSH ; ne pas installer d'environnement de bureau.
+- OPNsense sur le Sophos SG135 Rev.3 possède les VLAN 10, 20, 30 et 40 ;
+- le port 2 du TL-SG108E est en access VLAN 30, non tagué, PVID 30 ;
+- le port 1 du switch transporte les VLAN 10, 20, 30 et 40 tagués ;
+- le PC d'administration utilise la réservation 10.0.20.10 dans le VLAN 20 ;
+- OPNsense autorise 10.0.20.10 vers 10.0.30.10 en TCP/22 ;
+- la passerelle et le DNS Unbound du VLAN 30 sont disponibles.
 
-Les ressources CPU, RAM et stockage sont définies dans Proxmox. Le choix
-initial de RAM et de vCPU doit être validé par la charge réelle des services.
-Ne pas confondre l'adresse Proxmox 10.0.10.10 (VLAN 10) avec l'adresse
-Debian 10.0.30.10 (VLAN 30).
+Ne pas modifier les VLAN à distance sans accès console de secours. Vérifier
+que le LAN de la Livebox ne chevauche pas les réseaux 10.0.10.0/24 à
+10.0.40.0/24.
+
+## 1. Préparer le support d'installation
+
+1. Télécharger l'image netinst Debian 13 amd64 depuis
+   https://www.debian.org/CD/netinst/.
+2. Vérifier l'empreinte et la signature selon la documentation Debian.
+3. Préparer une clé USB d'installation.
+4. Brancher écran et clavier ou prévoir un accès console distant fiable.
+5. Démarrer le Fujitsu sur la clé USB.
 
 ## 2. Installer Debian 13
 
-1. Télécharger l'image netinst Debian 13 depuis https://www.debian.org/CD/netinst/ et vérifier son empreinte et sa signature.
-2. Démarrer la VM sur l'ISO.
-3. Partitionner le disque virtuel prévu pour Debian.
-4. Définir un mot de passe root temporaire pour le bootstrap initial.
-5. Créer l'utilisateur alex avec un mot de passe solide.
-6. Sélectionner uniquement le serveur SSH et les utilitaires nécessaires.
-7. Terminer l'installation et redémarrer sur le disque virtuel.
+Pendant l'installation :
 
-## 3. Vérifier le réseau depuis la console de la VM
+1. Choisir la langue française, le clavier français et le fuseau
+   Europe/Paris.
+2. Définir le nom d'hôte, par exemple debian.
+3. Configurer le réseau en DHCP temporaire ou statiquement selon l'état
+   d'OPNsense ; l'adresse finale sera 10.0.30.10/24.
+4. Créer l'utilisateur alex avec un mot de passe solide.
+5. Définir un mot de passe root pour le bootstrap initial.
+6. Sélectionner uniquement les composants minimaux et Serveur SSH ;
+   ne pas installer d'environnement de bureau.
+7. À l'étape du partitionnement, sélectionner uniquement le volume système
+   préalablement identifié. Ne pas accepter une proposition qui effacerait
+   un disque de données ou un volume RAID non vérifié.
+8. Terminer l'installation, retirer le support et redémarrer.
+
+Si le contrôleur RAID présente un volume logique, vérifier sa composition
+depuis l'outil du contrôleur avant de choisir ce volume comme cible. Ne pas
+changer le mode du contrôleur ni créer/supprimer un volume RAID sans avoir
+défini et validé le plan de stockage.
+
+## 3. Configurer le réseau Debian
+
+Le port 2 du switch présente le VLAN 30 non tagué. Debian n'a donc pas
+besoin de créer une interface VLAN 802.1Q : configurer directement
+l'interface Ethernet physique.
+
+| Paramètre | Valeur |
+| --- | --- |
+| Adresse | 10.0.30.10/24 |
+| Passerelle | 10.0.30.1 |
+| DNS | 10.0.30.1 (Unbound sur OPNsense) |
+| VLAN | 30 — SERVEURS, non tagué sur le port 2 |
+
+Identifier le vrai nom de l'interface avant de modifier sa configuration :
+
+```bash
+ip -br link
+ip -br address
+ip route
+```
+
+Si l'adresse est fournie par DHCP, créer une réservation OPNsense pour
+10.0.30.10. Si elle est statique, utiliser le gestionnaire réseau
+effectivement installé et conserver une seule route par défaut via
+10.0.30.1.
+
+Contrôles depuis la console :
 
 ```bash
 ip -br address
 ip route
-resolvectl status
 ping -c 3 10.0.30.1
-ping -c 3 deb.debian.org
+ping -c 3 1.1.1.1
+getent hosts deb.debian.org
 ```
 
-La VM doit avoir 10.0.30.10/24, une route par défaut via 10.0.30.1 et
-utiliser Unbound sur OPNsense. Si l'adresse est configurée en DHCP, créer
-une réservation dans OPNsense ; sinon configurer une adresse statique selon
-le gestionnaire réseau effectivement installé.
+Ne pas poursuivre tant que la passerelle et la résolution DNS ne fonctionnent
+pas. Vérifier le PVID du port 2, le DHCP et les règles OPNsense en cas d'échec.
 
-## 4. Installer et tester la clé SSH
+## 4. Préparer SSH
 
 Depuis le PC d'administration (10.0.20.10) :
 
@@ -74,8 +117,9 @@ ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@10.0.30.10
 ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@10.0.30.10 'echo OK clé'
 ```
 
-La dernière commande doit réussir dans une nouvelle session avant d'activer
-le durcissement SSH. Garder un accès console Proxmox en secours.
+Ne recrée pas une clé déjà existante. La dernière commande doit afficher
+OK clé dans une nouvelle session. Garder un accès console local pendant
+le premier provisionnement et les changements SSH/firewall.
 
 ## 5. Préparer le poste de contrôle Ansible
 
@@ -94,21 +138,33 @@ ansible-galaxy collection install -r requirements.yml
 ./scripts/static-checks.sh
 ```
 
-## 6. Inventaire et variables
+## 6. Vérifier l'inventaire et les variables
 
-L'inventaire versionné cible la VM Debian : `10.0.30.10`.
+L'inventaire versionné doit cibler le serveur Debian natif :
 
-| Variable | Valeur de référence | Usage |
+```yaml
+all:
+  children:
+    homelab:
+      hosts:
+        serveur:
+          ansible_host: "10.0.30.10"
+          ansible_user: "alex"
+          ansible_ssh_private_key_file: "~/.ssh/homelab_ed25519"
+```
+
+Valeurs réseau de référence :
+
+| Variable | Valeur | Usage |
 | --- | --- | --- |
-| `admin_cidr` | `10.0.20.10/32` | Autoriser uniquement le PC d'administration |
-| `fail2ban_ignoreip` | `127.0.0.1/8 ::1 10.0.20.10` | Ne pas bannir le poste d'administration |
-| `crowdsec_allowlist_cidrs` | `["10.0.20.10/32"]` | Protéger l'administration avant le passage en blocage |
-| `deployops_public_url` | URL publique réelle | À renseigner avant le préflight |
-| `deployops_lan_bind_addr` | vide par défaut | Renseigner seulement en mode LAN |
+| admin_cidr | 10.0.20.10/32 | PC d'administration uniquement |
+| fail2ban_ignoreip | 127.0.0.1/8 ::1 10.0.20.10 | Ne pas bannir le poste admin |
+| crowdsec_allowlist_cidrs | ["10.0.20.10/32"] | Allowlist avant éventuel blocage |
+| deployops_public_url | URL publique réelle | À renseigner avant le préflight |
+| deployops_lan_bind_addr | vide par défaut | À renseigner seulement en mode LAN |
 
-Ne pas élargir `admin_cidr` à tout le VLAN 20 : Xbox et Apple TV partagent
-ce réseau avec le PC. Les règles OPNsense doivent autoriser les flux
-nécessaires depuis 10.0.20.10 vers 10.0.30.10.
+Ne pas élargir admin_cidr à tout le VLAN 20 : Xbox et Apple TV partagent
+ce réseau. Le serveur Debian n'a pas d'adresse dans le VLAN 10.
 
 Créer le Vault sans commiter de secrets :
 
@@ -118,12 +174,9 @@ ansible-vault encrypt inventory/group_vars/all/vault.yml
 ansible-vault edit inventory/group_vars/all/vault.yml
 ```
 
-Renseigner les secrets DeployOps requis et conserver la clé de chiffrement
-hors du serveur dans un gestionnaire de mots de passe.
-
 ## 7. Premier provisionnement
 
-Depuis le poste d'administration, vérifier d'abord l'accès SSH :
+Depuis le PC d'administration :
 
 ```bash
 ansible homelab -m ping
@@ -131,22 +184,27 @@ ansible homelab -m ping
 ansible-playbook playbooks/verify.yml --ask-become-pass --ask-vault-pass
 ```
 
-Le préflight doit confirmer Debian 13, l'accès root, les ports distincts,
-l'espace disque et les paramètres requis. Conserver une session SSH et la
-console Proxmox disponibles pendant les changements de sécurité.
+Le script demande le mot de passe du Vault puis enchaîne le bootstrap
+(installation de Python/sudo et préparation du compte) et le playbook
+principal (préflight, rôles, vérifications). Il peut demander le mot de passe
+root puis celui de sudo de alex.
 
-## 8. Après le provisionnement
+Après le durcissement SSH, ouvrir une deuxième session depuis le PC
+d'administration avant de fermer la session initiale. Vérifier les services,
+le filtre Docker, DeployOps, MonoOps et CrowdSec. Un second passage du
+playbook principal doit être idempotent.
 
-- Vérifier SSH, UFW, Fail2ban, AppArmor, Docker, DeployOps, MonoOps et CrowdSec.
-- Vérifier que SSH et MonoOps ne sont accessibles que depuis 10.0.20.10.
-- Vérifier que Traefik et l'API restent liés à loopback en mode tunnel.
-- Vérifier que PostgreSQL et Redis ne sont pas publiés.
-- Vérifier les sauvegardes DeployOps et les sauvegardes hôte.
-- Garder CrowdSec en simulation pendant la période d'observation.
-- Vérifier séparément les sauvegardes Proxmox de la VM.
+## 8. Précautions d'exploitation
 
-## 9. Récupération
-
-En cas de perte d'accès réseau, utiliser la console Proxmox pour inspecter
-l'adresse, la route, SSH et UFW. Ne pas désactiver durablement le pare-feu
-sans comprendre la règle fautive. Voir aussi [RECOVERY.md](RECOVERY.md).
+- Garder un accès console local pendant les changements de réseau, SSH et
+  firewall.
+- Ne pas attribuer 10.0.10.10 au serveur : cette adresse était réservée
+  à l'ancien hôte Proxmox.
+- Le serveur utilise uniquement 10.0.30.10/24 dans le VLAN 30.
+- CrowdSec reste en simulation/détection seule par défaut ; ne pas activer
+  le bouncer sans validation et demande explicite.
+- Suricata est configuré séparément sur OPNsense et doit commencer en IDS.
+- Ne pas supprimer de volumes Docker, de bases PostgreSQL ou de données
+  DeployOps/MonoOps pour résoudre un problème de provisionnement.
+- Ansible ne partitionne, ne formate et ne déplace aucun disque du Fujitsu.
+- Prévoir des sauvegardes hors serveur et tester régulièrement leur restauration.
