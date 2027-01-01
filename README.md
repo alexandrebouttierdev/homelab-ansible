@@ -23,7 +23,7 @@
 ## À propos
 
 `homelab-ansible` automatise la configuration système d’un homelab sous
-**Debian 13 (Trixie)**. Le projet vise une infrastructure simple à comprendre,
+**Debian 13 (Trixie)** installée directement sur le Fujitsu PRIMERGY TX2540 M1. Le projet vise une infrastructure simple à comprendre,
 reproductible et adaptée aux ressources limitées d’un serveur personnel.
 
 Ansible prépare l’hôte, installe et met à jour
@@ -47,10 +47,9 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 
 ## 🏗️ Architecture
 
-L'architecture réseau de référence est désormais documentée dans
-[**Guide réseau OPNsense & TL-SG108E (v4)**](docs/network-architecture.md) :
-Sophos SG135 Rev.3 sous OPNsense, VLAN 10/20/30/40, TL-SG108E et Fujitsu
-TX2540 M1 sous Proxmox avec une VM Debian de production en VLAN 30.
+<p align="center">
+  <a href="docs/network-guide.md"><strong>Architecture réseau — Sophos SG135 Rev.3 · OPNsense · TL-SG108E · VLAN 10/20/30/40 · Debian 13 native</strong></a><br>
+</p>
 
 ### Frontières de responsabilité
 
@@ -60,7 +59,7 @@ TX2540 M1 sous Proxmox avec une VM Debian de production en VLAN 30.
   des applications, domaines (HTTPS par Cloudflare).
 - **Manuel (documenté)** : OPNsense ([Suricata](docs/suricata-opnsense.md),
   [Unbound](docs/unbound-opnsense.md)), switch, VLAN, Cloudflare,
-  partitionnement du HDD, installation de Debian
+  stockage et sauvegardes, installation de Debian native
   ([guide](docs/installation-debian13.md)).
 
 > **Réseau Docker :** les ports publiés par Docker peuvent contourner les règles
@@ -132,7 +131,7 @@ ssh-copy-id -i ~/.ssh/homelab_ed25519.pub alex@10.0.30.10
 ssh -i ~/.ssh/homelab_ed25519 -o PasswordAuthentication=no alex@10.0.30.10
 ```
 
-Adapter aussi `inventory/group_vars/all/main.yml` (notamment `admin_cidr` à l'IP réservée du PC, par défaut `10.0.20.10/32`, et
+Adapter aussi `inventory/group_vars/all/main.yml` (au moins `admin_cidr` et
 `deployops_public_url`) et créer le Vault
 ([Secrets et configuration](#-secrets-et-configuration)) : le préflight
 refuse de continuer tant qu’une valeur d’exemple reste.
@@ -185,7 +184,7 @@ génère `/opt/deployops/.env` depuis le Vault et démarre la pile Compose
 l’administrateur : voir [DeployOps](docs/deployops.md).
 
 MonoOps est installé avec le site (port `9090`, le `8080` étant l’API
-DeployOps). Dès le déploiement, ouvrez `http://IP_LOCALE_SERVEUR:9090` depuis
+DeployOps). Dès le déploiement, ouvrez `http://10.0.30.10:9090` depuis
 le réseau d’administration : le compte initial est `admin` / `admin` et
 l’interface impose aussitôt un nouveau mot de passe. Voir
 [MonoOps](docs/monoops.md).
@@ -260,9 +259,9 @@ Pour lancer les mêmes contrôles localement :
 
 | Guide | Contenu |
 | --- | --- |
-| [Guide réseau OPNsense & TL-SG108E v4](docs/network-architecture.md) | Architecture Sophos, VLAN, switch, Proxmox, règles firewall et checklist réseau |
-| [Installation Debian 13](docs/installation-debian13.md) | Installation de la VM Debian 13 de production et premier provisionnement Ansible |
-| [Architecture](docs/architecture.md) | Réseau, composants, ports et frontières de responsabilité |
+| [Installation Debian 13](docs/installation-debian13.md) | Installation de Debian 13 directement sur le Fujitsu TX2540 M1 |
+| [Architecture](docs/architecture.md) | Architecture physique, VLAN, composants et frontières de responsabilité |
+| [Guide réseau v4](docs/network-guide.md) | Plan réseau de référence : Sophos, TL-SG108E, VLAN, IP, firewall et DNS |
 | [Architecture de sécurité](docs/security-architecture.md) | Défense en profondeur, de Cloudflare à AppArmor |
 | [Sécurité](docs/SECURITY.md) | Règles : SSH, firewall, Docker, secrets, privilèges |
 | [Docker](docs/docker.md) | Installation, démon, réseaux, ports, filtre `DOCKER-USER` |

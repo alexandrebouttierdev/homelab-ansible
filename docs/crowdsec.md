@@ -1,6 +1,6 @@
 # CrowdSec sur Debian 13 (détection seule)
 
-CrowdSec tourne **sur le Dell uniquement** (ni sur OPNsense, ni en conteneur).
+CrowdSec tourne **sur le serveur Debian natif du Fujitsu TX2540 M1** (ni sur OPNsense, ni en conteneur).
 Il lit les journaux, détecte les comportements malveillants et produit des
 alertes. Tant que le blocage n’est pas validé, ses décisions sont
 **simulées** : aucune adresse n’est bloquée.
@@ -72,7 +72,7 @@ Tout autre client voit son en-tête ignoré.
 - `homelab/allowlist` (`postoverflows/s01-whitelist/`) écarte seulement les
   alertes de `127.0.0.0/8`, `::1`, des réseaux Docker (`172.16.0.0/12`) et de
   `crowdsec_allowlist_cidrs`. Y mettre l’adresse du poste d’administration
-  (exemple : `["192.168.10.20/32"]`) avant tout passage en blocage.
+  (exemple : `["10.0.20.10/32"]`) avant tout passage en blocage.
 
 ## 5. Exploitation
 
@@ -108,7 +108,7 @@ sans toucher aux règles UFW ni Docker.
   le limite à **`input`** : le trafic des conteneurs reste filtré par
   `DOCKER-USER`, et les ports de DeployOps sont liés à `127.0.0.1`.
 - Derrière le tunnel, les visiteurs n’arrivent **pas** par le réseau : leur
-  adresse n’est jamais la source d’un paquet sur le Dell. Le bouncer nftables
+  adresse n’est jamais la source d’un paquet sur la VM Debian. Le bouncer nftables
   ne bloque donc que le LAN et les accès directs (SSH, MonoOps). Bloquer les
   visiteurs du tunnel demande un bouncer applicatif (plugin Traefik) ou une
   règle Cloudflare : hors périmètre, à étudier après la phase de détection.
@@ -149,5 +149,5 @@ Puis remettre `crowdsec_firewall_bouncer_enabled: false` et
 `sudo apt purge crowdsec-firewall-bouncer-nftables` si nécessaire.
 
 En cas de blocage du poste d’administration sans session ouverte : console
-physique du Dell, puis les commandes ci-dessus. Une décision a une durée
+physique de la VM Debian, puis les commandes ci-dessus. Une décision a une durée
 (4 h par défaut) : elle expire seule.
