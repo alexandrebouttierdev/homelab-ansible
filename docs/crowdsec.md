@@ -1,6 +1,6 @@
 # CrowdSec sur Debian 13 (détection seule)
 
-CrowdSec tourne **sur la VM Debian uniquement** (ni sur OPNsense, ni en conteneur).
+CrowdSec tourne **sur le serveur Debian natif du Fujitsu TX2540 M1** (ni sur OPNsense, ni en conteneur).
 Il lit les journaux, détecte les comportements malveillants et produit des
 alertes. Tant que le blocage n’est pas validé, ses décisions sont
 **simulées** : aucune adresse n’est bloquée.
