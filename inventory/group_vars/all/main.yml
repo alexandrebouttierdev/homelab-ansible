@@ -1,6 +1,6 @@
 ---
 # ==============================================================================
-# VARIABLES GLOBALES - HOMELAB DEBIAN 13 (VM PROXMOX / FUJITSU TX2540 M1)
+# VARIABLES GLOBALES - HOMELAB DEBIAN 13 (FUJITSU TX2540 M1 - BARE METAL)
 # Secrets : inventory/group_vars/all/vault.yml (Ansible Vault)
 # ==============================================================================
 
@@ -43,7 +43,7 @@ fail2ban_enabled: true
 # Réseaux exclus de Fail2ban (évite de se bannir depuis le LAN d'admin)
 fail2ban_ignoreip: "127.0.0.1/8 ::1 10.0.20.10"
 
-# Mémoire & Swap (VM Debian de production ; ressources gérées par Proxmox)
+# Mémoire & Swap (Debian native sur le Fujitsu TX2540 M1)
 swap_enabled: true
 swap_file_path: /swapfile
 swap_file_size_mb: 2048
@@ -82,8 +82,8 @@ deployops_enabled: true
 # Conserver cloudflare-tunnel par défaut pour ne pas modifier l'exposition
 # existante sans décision explicite.
 deployops_exposure: cloudflare-tunnel
-# En mode lan, renseigner l'IPv4 réelle de la VM Debian sur le VLAN 30.
-# Ne pas recopier l'adresse de Proxmox ou d'un autre hôte.
+# En mode lan, renseigner l'IPv4 réelle du serveur Debian sur le VLAN 30.
+# Ne pas recopier l'adresse d'un autre hôte.
 deployops_lan_bind_addr: ""
 # URL canonique : HTTPS avec le domaine Cloudflare, ou http://<IPv4 LAN>.
 deployops_public_url: "https://deploy.example.com"
