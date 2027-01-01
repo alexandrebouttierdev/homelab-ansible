@@ -23,7 +23,7 @@
 ## À propos
 
 `homelab-ansible` automatise la configuration système d’un homelab sous
-**Debian 13 (Trixie)**, exécutée dans une VM Proxmox sur le Fujitsu TX2540 M1. Le projet vise une infrastructure simple à comprendre,
+**Debian 13 (Trixie)** installée directement sur le Fujitsu PRIMERGY TX2540 M1. Le projet vise une infrastructure simple à comprendre,
 reproductible et adaptée aux ressources limitées d’un serveur personnel.
 
 Ansible prépare l’hôte, installe et met à jour
@@ -48,7 +48,7 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
 ## 🏗️ Architecture
 
 <p align="center">
-  <a href="docs/network-guide.md"><strong>Architecture réseau v4 — Sophos SG135 Rev.3 · OPNsense · TL-SG108E · VLAN 10/20/30/40 · Proxmox · Debian 13 VM</strong></a><br>
+  <a href="docs/network-guide.md"><strong>Architecture réseau — Sophos SG135 Rev.3 · OPNsense · TL-SG108E · VLAN 10/20/30/40 · Debian 13 native</strong></a><br>
 </p>
 
 ### Frontières de responsabilité
@@ -59,7 +59,7 @@ bases et de leurs domaines. Ansible ne touche pas aux données applicatives.
   des applications, domaines (HTTPS par Cloudflare).
 - **Manuel (documenté)** : OPNsense ([Suricata](docs/suricata-opnsense.md),
   [Unbound](docs/unbound-opnsense.md)), switch, VLAN, Cloudflare,
-  stockage et sauvegardes Proxmox, installation de Debian
+  stockage et sauvegardes, installation de Debian native
   ([guide](docs/installation-debian13.md)).
 
 > **Réseau Docker :** les ports publiés par Docker peuvent contourner les règles
@@ -259,9 +259,9 @@ Pour lancer les mêmes contrôles localement :
 
 | Guide | Contenu |
 | --- | --- |
-| [Installation Debian 13](docs/installation-debian13.md) | Installation de Debian 13 dans la VM de production Proxmox |
-| [Architecture](docs/architecture.md) | Architecture physique et virtuelle, VLAN, composants et frontières de responsabilité |
-| [Guide réseau v4](docs/network-guide.md) | Plan réseau de référence : Sophos, TL-SG108E, VLAN, IP, Proxmox, firewall et DNS |
+| [Installation Debian 13](docs/installation-debian13.md) | Installation de Debian 13 directement sur le Fujitsu TX2540 M1 |
+| [Architecture](docs/architecture.md) | Architecture physique, VLAN, composants et frontières de responsabilité |
+| [Guide réseau v4](docs/network-guide.md) | Plan réseau de référence : Sophos, TL-SG108E, VLAN, IP, firewall et DNS |
 | [Architecture de sécurité](docs/security-architecture.md) | Défense en profondeur, de Cloudflare à AppArmor |
 | [Sécurité](docs/SECURITY.md) | Règles : SSH, firewall, Docker, secrets, privilèges |
 | [Docker](docs/docker.md) | Installation, démon, réseaux, ports, filtre `DOCKER-USER` |
